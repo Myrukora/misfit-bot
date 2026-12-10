@@ -291,6 +291,8 @@ func (m *DashboardModule) handleGuildScopedPage(w http.ResponseWriter, r *http.R
 		m.renderGuildReactionRoles(w, r, us, guildID)
 	case "leveling":
 		m.renderGuildLeveling(w, r, us, guildID)
+	case "announce":
+		m.renderGuildAnnounce(w, r, us, guildID)
 	default:
 		http.NotFound(w, r)
 	}

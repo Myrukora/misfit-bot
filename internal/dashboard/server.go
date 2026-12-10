@@ -341,6 +341,8 @@ func (m *DashboardModule) baseData(us *userSession) renderData {
 		d.ShowReactionRoles = reactionOK
 		_, levelingOK := m.levelingAdmin()
 		d.ShowLeveling = levelingOK
+		_, announceOK := m.announceAdmin()
+		d.ShowAnnounce = announceOK
 	}
 	return d
 }

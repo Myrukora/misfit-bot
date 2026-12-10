@@ -74,3 +74,30 @@ func (m *DashboardModule) routeAnnounceAPI(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusNotFound, "not found")
 	}
 }
+
+// announcePageData is the per-server Announce tab payload. The history rows
+// themselves are fetched client-side (app.js) from the guild-guarded
+// endpoint, so the page ships only the guild id.
+type announcePageData struct {
+	Guild string
+}
+
+// renderGuildAnnounce renders the per-server Announce tab: the read-only
+// send history. Settings (enabled, allowlist, audit channel, draft lifetime)
+// live on the Modules page, auto-rendered from the WebConfigurable schema.
+func (m *DashboardModule) renderGuildAnnounce(w http.ResponseWriter, r *http.Request, us *userSession, guildID string) {
+	if us == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if !m.canManageGuild(us, guildID) {
+		http.Redirect(w, r, "/g/"+guildID+"/commands", http.StatusSeeOther)
+		return
+	}
+	d := m.baseData(us)
+	d.Page = "gannounce"
+	d.GuildID = guildID
+	d.GuildName = m.guildDisplayName(guildID, us)
+	d.Content = announcePageData{Guild: guildID}
+	m.tmpl.render(w, "rd_announce", d)
+}

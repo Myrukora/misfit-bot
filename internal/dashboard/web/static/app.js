@@ -2508,4 +2508,73 @@
       e.returnValue = "";
     });
   }
+
+  /* ---------- announce history (/g/<id>/announce) ---------- */
+  var annList = byId("announce-history");
+  if (annList) {
+    var annGuild = (byId("announce-guild") || {}).value || "";
+
+    function annMeta(rec) {
+      var wrap = document.createElement("div");
+      wrap.className = "announce-meta muted";
+      if (rec.timestamp) {
+        var d = new Date(rec.timestamp);
+        var when = document.createElement("span");
+        when.textContent = isNaN(d.getTime()) ? rec.timestamp : d.toLocaleString();
+        wrap.appendChild(when);
+      }
+      if (rec.author_name) {
+        var by = document.createElement("span");
+        by.textContent = "by " + rec.author_name;
+        wrap.appendChild(by);
+      }
+      if (rec.everyone) {
+        var ping = document.createElement("span");
+        ping.className = "badge";
+        ping.textContent = "pinged @everyone";
+        wrap.appendChild(ping);
+      }
+      return wrap;
+    }
+
+    function annRow(rec) {
+      var li = document.createElement("li");
+      li.className = "announce-row";
+      var body = document.createElement("div");
+      body.className = "announce-body";
+      body.textContent = rec.body || "(no text)";
+      li.appendChild(body);
+      li.appendChild(annMeta(rec));
+      var msgID = (rec.message_ids || [])[0];
+      if (msgID && rec.target_id) {
+        var a = document.createElement("a");
+        a.href = "https://discord.com/channels/" + encodeURIComponent(rec.guild_id || annGuild) +
+          "/" + encodeURIComponent(rec.target_id) + "/" + encodeURIComponent(msgID);
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = "view in Discord";
+        li.appendChild(a);
+      }
+      return li;
+    }
+
+    api("GET", "/api/guilds/" + encodeURIComponent(annGuild) + "/announce/history")
+      .then(function (data) {
+        var recs = (data && data.records) || [];
+        if (!recs.length) {
+          var empty = byId("announce-empty");
+          if (empty) empty.hidden = false;
+          return;
+        }
+        recs.forEach(function (rec) { annList.appendChild(annRow(rec)); });
+        annList.hidden = false;
+      })
+      .catch(function (e) {
+        var err = byId("announce-error");
+        if (err) {
+          err.hidden = false;
+          err.textContent = "History unavailable: " + e.message;
+        }
+      });
+  }
 })();

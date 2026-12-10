@@ -53,6 +53,12 @@
           <span class="nav-label">Leveling</span>
         </a>
         {{end}}
+        {{if .ShowAnnounce}}
+        <a class="nav-item{{if eq .Page "gannounce"}} active{{end}}" href="/g/{{.GuildID}}/announce">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></span>
+          <span class="nav-label">Announce</span>
+        </a>
+        {{end}}
         <a class="nav-item{{if eq .Page "gmodules"}} active{{end}}" href="/g/{{.GuildID}}/modules">
           <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 16 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></span>
           <span class="nav-label">Modules</span>

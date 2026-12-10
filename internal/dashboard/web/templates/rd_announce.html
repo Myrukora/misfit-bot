@@ -1,0 +1,10 @@
+{{define "rd_announce"}}{{template "rd_header" .}}
+        <section class="card announce-card">
+          <h2>Announcements</h2>
+          <p class="muted">Recent sends forwarded with /announce. Settings (enabled, allowlist, audit channel, draft lifetime) live on the <a href="/g/{{.GuildID}}/modules">Modules</a> page.</p>
+          <ol id="announce-history" hidden></ol>
+          <p id="announce-empty" class="muted" hidden>No announcements sent yet.</p>
+          <p id="announce-error" class="note" hidden></p>
+          <input type="hidden" id="announce-guild" value="{{.Content.Guild}}">
+        </section>
+{{template "rd_footer" .}}{{end}}
