@@ -23,6 +23,7 @@ type Config struct {
 	Updater     UpdaterConfig       `yaml:"updater"`
 	MCP         MCPConfig           `yaml:"mcp"`
 	ImageFilter ImageFilterConfig   `yaml:"imagefilter"`
+	Announce    AnnounceConfig      `yaml:"announce"`
 }
 
 // IntentsConfig selects the privileged gateway intents the bot asks Discord
@@ -55,6 +56,30 @@ type ImageFilterGuild struct {
 	MuteDuration int     `yaml:"mute_duration"`
 	LogChannel   string  `yaml:"log_channel"`
 	DeleteOnNone bool    `yaml:"delete_on_none"`
+}
+
+// AnnounceConfig is the announcement feature's configuration (/announce and
+// /say), kept in the core config.yml. Guilds maps guild IDs to their
+// per-server settings. The feature is default-on: a guild with no entry, or
+// an entry with no enabled key, can use /announce with default settings.
+type AnnounceConfig struct {
+	Guilds map[string]AnnounceGuild `yaml:"guilds"`
+}
+
+// AnnounceGuild is one server's announcement settings. Enabled is a *bool so
+// a missing key means enabled (default-on); only an explicit
+// `enabled: false` turns the feature off for a guild. Empty AllowUsers or
+// AllowRoles means no restriction, never deny-all: a non-empty list requires
+// the invoker to match it (user ID or any role ID). TTLSeconds sets both the
+// armed window and the confirm window; 0 means the default (300).
+type AnnounceGuild struct {
+	Enabled        *bool    `yaml:"enabled"`
+	AllowEveryone  bool     `yaml:"allow_everyone"`
+	AuditChannel   string   `yaml:"audit_channel"`
+	SuppressEmbeds bool     `yaml:"suppress_embeds"`
+	TTLSeconds     int      `yaml:"ttl_seconds"`
+	AllowUsers     []string `yaml:"allow_users"`
+	AllowRoles     []string `yaml:"allow_roles"`
 }
 
 // OAuthConfig holds the Discord application's OAuth2 client secret. Unlike
@@ -430,6 +455,44 @@ func (c *Config) SetImageFilter(sec ImageFilterConfig) error {
 	c.ImageFilter = sec
 	if err := c.saveLocked(filepath.Dir(c.FilePath)); err != nil {
 		c.ImageFilter = prev
+		return err
+	}
+	return nil
+}
+
+// GetAnnounce returns a copy of the announce section. The guild entries are
+// deep copied (including the Enabled pointer and both allowlists) so a caller
+// can never mutate the live config through a returned value.
+func (c *Config) GetAnnounce() AnnounceConfig {
+	cfgMu.RLock()
+	defer cfgMu.RUnlock()
+	sec := c.Announce
+	if sec.Guilds != nil {
+		guilds := make(map[string]AnnounceGuild, len(sec.Guilds))
+		for id, g := range sec.Guilds {
+			if g.Enabled != nil {
+				v := *g.Enabled
+				g.Enabled = &v
+			}
+			g.AllowUsers = append([]string(nil), g.AllowUsers...)
+			g.AllowRoles = append([]string(nil), g.AllowRoles...)
+			guilds[id] = g
+		}
+		sec.Guilds = guilds
+	}
+	return sec
+}
+
+// SetAnnounce replaces the announce section and saves config.yml. If the
+// save fails, the previous section is restored: a config the disk doesn't
+// have must never drive the feature (same rule as SetImageFilter).
+func (c *Config) SetAnnounce(sec AnnounceConfig) error {
+	cfgMu.Lock()
+	defer cfgMu.Unlock()
+	prev := c.Announce
+	c.Announce = sec
+	if err := c.saveLocked(filepath.Dir(c.FilePath)); err != nil {
+		c.Announce = prev
 		return err
 	}
 	return nil
