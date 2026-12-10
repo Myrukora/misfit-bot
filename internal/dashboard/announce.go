@@ -31,6 +31,69 @@ func (m *DashboardModule) channelDisplayName(channelID string) string {
 	return ""
 }
 
+// cacheMentionResolver resolves mention targets from the live caches, one
+// instance per guild. A miss leaves the token raw: the UI then shows the raw
+// syntax, degrading visibly instead of inventing a name.
+type cacheMentionResolver struct {
+	m       *DashboardModule
+	guildID string
+}
+
+func (r cacheMentionResolver) UserName(userID string) (string, bool) {
+	uid, ok := parseSnowflake(userID)
+	if !ok {
+		return "", false
+	}
+	gid, ok := parseSnowflake(r.guildID)
+	if !ok || r.m.client == nil || r.m.client.Caches == nil {
+		return "", false
+	}
+	mem, ok := r.m.client.Caches.Member(gid, uid)
+	if !ok {
+		return "", false
+	}
+	if mem.Nick != nil && *mem.Nick != "" {
+		return *mem.Nick, true
+	}
+	return mem.User.EffectiveName(), true
+}
+
+func (r cacheMentionResolver) RoleName(_, roleID string) (string, bool) {
+	rid, ok := parseSnowflake(roleID)
+	if !ok {
+		return "", false
+	}
+	gid, ok := parseSnowflake(r.guildID)
+	if !ok || r.m.client == nil || r.m.client.Caches == nil {
+		return "", false
+	}
+	role, ok := r.m.client.Caches.Role(gid, rid)
+	if !ok {
+		return "", false
+	}
+	return role.Name, true
+}
+
+func (r cacheMentionResolver) ChannelName(channelID string) (string, bool) {
+	cid, ok := parseSnowflake(channelID)
+	if !ok || r.m.client == nil || r.m.client.Caches == nil {
+		return "", false
+	}
+	ch, ok := r.m.client.Caches.Channel(cid)
+	if !ok {
+		return "", false
+	}
+	return ch.Name(), true
+}
+
+func parseSnowflake(id string) (snowflake.ID, bool) {
+	parsed, err := snowflake.Parse(id)
+	if err != nil || parsed == 0 {
+		return 0, false
+	}
+	return parsed, true
+}
+
 // ── /api/guilds/<gid>/announce/history ────────────────────────────────────
 //
 // Read-only history endpoint for the announce builtin's per-guild history
@@ -96,10 +159,18 @@ func (m *DashboardModule) routeAnnounceAPI(w http.ResponseWriter, r *http.Reques
 	case meth == "GET" && sub == "history":
 		recs := adm.AnnounceHistory(gid)
 		views := make([]announceRecordView, 0, len(recs))
+		resolver := cacheMentionResolver{m: m, guildID: gid}
 		for _, rec := range recs {
 			v := announceRecordView{AnnounceRecord: rec}
 			v.FromName = m.channelDisplayName(rec.ChannelID)
 			v.ToName = m.channelDisplayName(rec.TargetID)
+			// Prefer the names frozen at send time; cache-resolve whatever
+			// they could not (or pre-resolution records never had).
+			display := rec.BodyDisplay
+			if display == "" {
+				display = rec.Body
+			}
+			v.BodyDisplay = modules.ResolveMentions(display, gid, resolver)
 			views = append(views, v)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"records": views})

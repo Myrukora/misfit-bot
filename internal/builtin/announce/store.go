@@ -168,20 +168,28 @@ func (s *historyStore) list(guildID string) ([]modules.AnnounceRecord, error) {
 func (m *AnnounceModule) recordHistory(d *draft, sentID snowflake.ID, everyoneFired bool) {
 	m.mu.RLock()
 	store := m.store
+	ctx := m.ctx
 	m.mu.RUnlock()
 	if store == nil {
 		return
 	}
+	// Freeze mention names at send time while the cache is warm; the
+	// dashboard fills in anything this could not resolve later.
+	var lookup modules.MentionLookup
+	if ctx != nil && ctx.Rest != nil {
+		lookup = newRestMentionResolver(ctx.Rest, d.guildID)
+	}
 	rec := modules.AnnounceRecord{
-		GuildID:    d.guildID,
-		ChannelID:  d.channelID,
-		TargetID:   d.targetID,
-		AuthorID:   d.authorID,
-		AuthorName: d.authorName,
-		Timestamp:  time.Now().UTC().Format(time.RFC3339),
-		MessageIDs: []string{sentID.String()},
-		Body:       truncateRunes(d.content, auditBodyLimit),
-		Everyone:   everyoneFired,
+		GuildID:     d.guildID,
+		ChannelID:   d.channelID,
+		TargetID:    d.targetID,
+		AuthorID:    d.authorID,
+		AuthorName:  d.authorName,
+		Timestamp:   time.Now().UTC().Format(time.RFC3339),
+		MessageIDs:  []string{sentID.String()},
+		Body:        truncateRunes(d.content, auditBodyLimit),
+		BodyDisplay: truncateRunes(modules.ResolveMentions(d.content, d.guildID, lookup), auditBodyLimit),
+		Everyone:    everyoneFired,
 	}
 	if err := store.record(rec); err != nil {
 		m.journal("history-record-failed", d, sentID.String(), everyoneFired)

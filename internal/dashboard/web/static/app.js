@@ -2542,8 +2542,10 @@
       var body = document.createElement("div");
       body.className = "announce-body";
       // Message bodies are user content: textContent only, never HTML.
-      body.textContent = rec.body || "(no text)";
-      if (rec.body) body.title = rec.body;
+      // body_display carries mentions as plain display names.
+      var text = rec.body_display || rec.body || "";
+      body.textContent = text || "(no text)";
+      if (text) body.title = text;
       msgTd.appendChild(body);
       if (rec.everyone) {
         var tag = document.createElement("span");
