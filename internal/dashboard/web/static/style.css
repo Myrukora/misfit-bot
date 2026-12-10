@@ -3347,6 +3347,24 @@ video.ticket-thumb {
     color: var(--text-3);
 }
 
+/* ---------- announce history ---------- */
+
+/* Message cell: two-line clamp with the full text on hover (title attribute).
+   Everything else reuses the .tbl / .tag / .num table language. */
+.announce-body {
+    max-width: 460px;
+    color: var(--text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.announce-msg .tag {
+    margin-top: 6px;
+}
+
 /* Motion is an affordance, not decoration: the press state, the drawer and the
    toast are the only movements on the surface, and all three can be turned off. */
 @media (prefers-reduced-motion: reduce) {

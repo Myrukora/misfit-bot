@@ -1,9 +1,25 @@
 {{define "rd_announce"}}{{template "rd_header" .}}
         <section class="card announce-card">
           <h2>Announcements</h2>
-          <p class="muted">Recent sends forwarded with /announce. Settings (enabled, allowlist, audit channel, draft lifetime) live on the <a href="/g/{{.GuildID}}/modules">Modules</a> page.</p>
-          <ol id="announce-history" hidden></ol>
-          <p id="announce-empty" class="muted" hidden>No announcements sent yet.</p>
+          <p class="muted">Sends forwarded with /announce in this server. Settings live on the <a href="/g/{{.GuildID}}/modules">Modules</a> page.</p>
+
+          <p class="field-hint" id="announce-count" hidden></p>
+          <div class="mod-table-wrap" id="announce-wrap" hidden>
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th class="num">#</th>
+                  <th>Message</th>
+                  <th>Route</th>
+                  <th>Author</th>
+                  <th class="num">When (UTC)</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="announce-history"></tbody>
+            </table>
+          </div>
+          <p id="announce-empty" class="note" hidden>No announcements sent yet.</p>
           <p id="announce-error" class="note" hidden></p>
           <input type="hidden" id="announce-guild" value="{{.Content.Guild}}">
         </section>

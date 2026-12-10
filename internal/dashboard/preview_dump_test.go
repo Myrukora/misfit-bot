@@ -200,6 +200,7 @@ func TestPreviewDumpRedesign(t *testing.T) {
 			},
 		}, true},
 		{"announce.html", "gannounce", "rd_announce", announcePageData{Guild: "1"}, true},
+		{"announce-empty.html", "gannounce", "rd_announce", announcePageData{Guild: "2"}, true},
 		{"reactionroles.html", "greactionroles", "rd_reactionroles", map[string]any{
 			"guild":    "1",
 			"admin":    true,

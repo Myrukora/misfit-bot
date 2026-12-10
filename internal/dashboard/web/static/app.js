@@ -2513,38 +2513,63 @@
   var annList = byId("announce-history");
   if (annList) {
     var annGuild = (byId("announce-guild") || {}).value || "";
+    var annWrap = byId("announce-wrap");
+    var annCount = byId("announce-count");
 
-    function annMeta(rec) {
-      var wrap = document.createElement("div");
-      wrap.className = "announce-meta muted";
-      if (rec.timestamp) {
-        var d = new Date(rec.timestamp);
-        var when = document.createElement("span");
-        when.textContent = isNaN(d.getTime()) ? rec.timestamp : d.toLocaleString();
-        wrap.appendChild(when);
-      }
-      if (rec.author_name) {
-        var by = document.createElement("span");
-        by.textContent = "by " + rec.author_name;
-        wrap.appendChild(by);
-      }
-      if (rec.everyone) {
-        var ping = document.createElement("span");
-        ping.className = "badge";
-        ping.textContent = "pinged @everyone";
-        wrap.appendChild(ping);
-      }
-      return wrap;
+    function annPad(n) { return n < 10 ? "0" + n : "" + n; }
+
+    // UTC like the moderation log ("Created (UTC)"), not the viewer's clock.
+    function annTimeUTC(ts) {
+      var d = new Date(ts);
+      if (isNaN(d.getTime())) return ts || "";
+      return d.getUTCFullYear() + "-" + annPad(d.getUTCMonth() + 1) + "-" + annPad(d.getUTCDate()) +
+        " " + annPad(d.getUTCHours()) + ":" + annPad(d.getUTCMinutes());
+    }
+
+    function annCell(text, cls) {
+      var td = document.createElement("td");
+      if (cls) td.className = cls;
+      td.textContent = text;
+      return td;
     }
 
     function annRow(rec) {
-      var li = document.createElement("li");
-      li.className = "announce-row";
+      var tr = document.createElement("tr");
+      tr.appendChild(annCell(String(rec.id || ""), "num"));
+
+      var msgTd = document.createElement("td");
+      msgTd.className = "announce-msg";
       var body = document.createElement("div");
       body.className = "announce-body";
+      // Message bodies are user content: textContent only, never HTML.
       body.textContent = rec.body || "(no text)";
-      li.appendChild(body);
-      li.appendChild(annMeta(rec));
+      if (rec.body) body.title = rec.body;
+      msgTd.appendChild(body);
+      if (rec.everyone) {
+        var tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "pinged @everyone";
+        msgTd.appendChild(tag);
+      }
+      tr.appendChild(msgTd);
+
+      var route = (rec.from_name || "#" + (rec.channel_id || "?")) + " → " + (rec.to_name || "#" + (rec.target_id || "?"));
+      tr.appendChild(annCell(route));
+
+      var authTd = document.createElement("td");
+      authTd.textContent = rec.author_name || rec.author_id || "";
+      if (rec.author_name && rec.author_id) {
+        authTd.appendChild(document.createElement("br"));
+        var sub = document.createElement("span");
+        sub.className = "muted";
+        sub.textContent = rec.author_id;
+        authTd.appendChild(sub);
+      }
+      tr.appendChild(authTd);
+
+      tr.appendChild(annCell(annTimeUTC(rec.timestamp), "num"));
+
+      var actTd = document.createElement("td");
       var msgID = (rec.message_ids || [])[0];
       if (msgID && rec.target_id) {
         var a = document.createElement("a");
@@ -2552,10 +2577,11 @@
           "/" + encodeURIComponent(rec.target_id) + "/" + encodeURIComponent(msgID);
         a.target = "_blank";
         a.rel = "noopener";
-        a.textContent = "view in Discord";
-        li.appendChild(a);
+        a.textContent = "View";
+        actTd.appendChild(a);
       }
-      return li;
+      tr.appendChild(actTd);
+      return tr;
     }
 
     api("GET", "/api/guilds/" + encodeURIComponent(annGuild) + "/announce/history")
@@ -2567,7 +2593,11 @@
           return;
         }
         recs.forEach(function (rec) { annList.appendChild(annRow(rec)); });
-        annList.hidden = false;
+        if (annWrap) annWrap.hidden = false;
+        if (annCount) {
+          annCount.hidden = false;
+          annCount.textContent = "Recent " + recs.length + (recs.length >= 200 ? " sends (capped at 200)" : " sends");
+        }
       })
       .catch(function (e) {
         var err = byId("announce-error");

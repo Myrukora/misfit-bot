@@ -3,8 +3,33 @@ package dashboard
 import (
 	"net/http"
 
+	"github.com/disgoorg/snowflake/v2"
+
 	"github.com/misfit/bot/modules"
 )
+
+// announceRecordView adds best-effort display names to a history record.
+// The embedded record's JSON keys are unchanged; the UI falls back to the
+// raw ids whenever a name is missing from cache.
+type announceRecordView struct {
+	modules.AnnounceRecord
+	FromName string `json:"from_name,omitempty"`
+	ToName   string `json:"to_name,omitempty"`
+}
+
+// channelDisplayName resolves a channel id to "#name" from the cache,
+// best effort: a nil client or a cache miss yields "" and the UI shows the
+// id instead. Same guard shape as the guild-scope checker.
+func (m *DashboardModule) channelDisplayName(channelID string) string {
+	cid, err := snowflake.Parse(channelID)
+	if err != nil || cid == 0 || m.client == nil || m.client.Caches == nil {
+		return ""
+	}
+	if ch, ok := m.client.Caches.Channel(cid); ok {
+		return "#" + ch.Name()
+	}
+	return ""
+}
 
 // ── /api/guilds/<gid>/announce/history ────────────────────────────────────
 //
@@ -69,7 +94,15 @@ func (m *DashboardModule) routeAnnounceAPI(w http.ResponseWriter, r *http.Reques
 	}
 	switch {
 	case meth == "GET" && sub == "history":
-		writeJSON(w, http.StatusOK, map[string]any{"records": adm.AnnounceHistory(gid)})
+		recs := adm.AnnounceHistory(gid)
+		views := make([]announceRecordView, 0, len(recs))
+		for _, rec := range recs {
+			v := announceRecordView{AnnounceRecord: rec}
+			v.FromName = m.channelDisplayName(rec.ChannelID)
+			v.ToName = m.channelDisplayName(rec.TargetID)
+			views = append(views, v)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"records": views})
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}
