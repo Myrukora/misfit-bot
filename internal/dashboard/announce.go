@@ -164,13 +164,17 @@ func (m *DashboardModule) routeAnnounceAPI(w http.ResponseWriter, r *http.Reques
 			v := announceRecordView{AnnounceRecord: rec}
 			v.FromName = m.channelDisplayName(rec.ChannelID)
 			v.ToName = m.channelDisplayName(rec.TargetID)
-			// Prefer the names frozen at send time; cache-resolve whatever
-			// they could not (or pre-resolution records never had).
-			display := rec.BodyDisplay
-			if display == "" {
-				display = rec.Body
+			// Prefer the segments frozen at send time; cache-resolve
+			// whatever they could not (or pre-segment records never had).
+			segs := rec.BodySegments
+			if len(segs) == 0 {
+				segs = modules.ParseBody(rec.Body)
+			} else {
+				// copy: the store cache owns the original slices
+				segs = append([]modules.BodySegment(nil), segs...)
 			}
-			v.BodyDisplay = modules.ResolveMentions(display, gid, resolver)
+			modules.ResolveSegments(segs, gid, resolver, true)
+			v.BodySegments = segs
 			views = append(views, v)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"records": views})

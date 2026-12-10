@@ -13,11 +13,11 @@ type AnnounceRecord struct {
 	Timestamp  string   `json:"timestamp"` // RFC3339 UTC
 	MessageIDs []string `json:"message_ids"`
 	Body       string   `json:"body"`
-	// BodyDisplay is body with mention tokens replaced by the display names
-	// that were resolvable at send time. Empty on records written before
-	// mention resolution existed; consumers fall back to Body.
-	BodyDisplay string `json:"body_display,omitempty"`
-	Everyone    bool   `json:"everyone"`
+	// BodySegments is body parsed into markdown/mention segments, with
+	// mention names frozen at send time where possible. Empty on records
+	// written before segments existed; consumers parse Body instead.
+	BodySegments []BodySegment `json:"body_segments,omitempty"`
+	Everyone     bool          `json:"everyone"`
 }
 
 // AnnounceAdmin is the dashboard-facing surface of the announce builtin.

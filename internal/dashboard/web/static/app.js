@@ -2533,6 +2533,89 @@
       return td;
     }
 
+    // One parsed body segment as a DOM node. Everything user-supplied goes
+    // in through textContent, never innerHTML; links only ever carry the
+    // http(s) URL the server sanitizer allowed through.
+    function annSegNode(s) {
+      var el, txt = s.text || "";
+      switch (s.kind) {
+        case "text":
+          return document.createTextNode(txt);
+        case "code":
+          el = document.createElement("code");
+          el.textContent = txt;
+          return el;
+        case "codeblock":
+          el = document.createElement("pre");
+          el.className = "announce-pre";
+          el.textContent = txt;
+          return el;
+        case "bold":
+        case "italic":
+        case "underline":
+        case "strike":
+          el = document.createElement(s.kind === "bold" ? "strong"
+            : s.kind === "italic" ? "em"
+            : s.kind === "underline" ? "u" : "s");
+          el.textContent = txt;
+          return el;
+        case "spoiler":
+          el = document.createElement("span");
+          el.className = "announce-spoiler";
+          el.textContent = txt;
+          el.title = "spoiler";
+          return el;
+        case "quote":
+          el = document.createElement("div");
+          el.className = "announce-quote";
+          el.textContent = txt;
+          return el;
+        case "list":
+          el = document.createElement("div");
+          el.className = "announce-list";
+          el.textContent = txt;
+          return el;
+        case "heading":
+          el = document.createElement("div");
+          el.className = "announce-heading";
+          el.textContent = txt;
+          return el;
+        case "link":
+          el = document.createElement("a");
+          if (/^https?:\/\//i.test(s.link || "")) {
+            el.href = s.link;
+            el.target = "_blank";
+            el.rel = "noopener";
+            el.textContent = txt || s.link;
+          } else {
+            el.textContent = txt;
+          }
+          return el;
+        case "everyone":
+          el = document.createElement("span");
+          el.className = "announce-chip announce-chip-everyone";
+          el.textContent = txt || "@everyone";
+          return el;
+        case "mention_user":
+        case "mention_role":
+        case "mention_channel":
+          el = document.createElement("span");
+          el.className = "announce-chip";
+          if (s.name) {
+            el.textContent = (s.kind === "mention_channel" ? "#" : "@") + s.name;
+            el.title = s.id || "";
+          } else {
+            // Unresolved: show exactly what was typed so nothing is lost.
+            el.className += " announce-chip-unknown";
+            el.textContent = s.kind === "mention_channel" ? "<#" + s.id + ">"
+              : s.kind === "mention_role" ? "<@&" + s.id + ">"
+              : "<@" + s.id + ">";
+          }
+          return el;
+      }
+      return document.createTextNode(txt);
+    }
+
     function annRow(rec) {
       var tr = document.createElement("tr");
       tr.appendChild(annCell(String(rec.id || ""), "num"));
@@ -2541,10 +2624,18 @@
       msgTd.className = "announce-msg";
       var body = document.createElement("div");
       body.className = "announce-body";
-      // Message bodies are user content: textContent only, never HTML.
-      // body_display carries mentions as plain display names.
-      var text = rec.body_display || rec.body || "";
-      body.textContent = text || "(no text)";
+      // Message bodies are user content: every segment goes in through
+      // textContent, never innerHTML. Segments carry the markdown
+      // structure and the resolved mention names.
+      var text = rec.body || "";
+      var segs = rec.body_segments;
+      if (segs && segs.length) {
+        var frag = document.createDocumentFragment();
+        for (var i = 0; i < segs.length; i++) frag.appendChild(annSegNode(segs[i]));
+        body.appendChild(frag);
+      } else {
+        body.textContent = text || "(no text)";
+      }
       if (text) body.title = text;
       msgTd.appendChild(body);
       if (rec.everyone) {
