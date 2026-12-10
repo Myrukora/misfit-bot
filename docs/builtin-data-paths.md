@@ -15,10 +15,11 @@ built into the binary and their data home moved with them: each builtin's
 | `moderation` | `modules/moderation/` | `guilds/<guildID>.yml` (0600, atomic): enabled, audit/warn channels, warn expiry, ban delete seconds and escalation rules. `cases/<guildID>.json` (0600, atomic, **AES-256-GCM encrypted**): the per-guild case audit (`next_id` + newest 20,000 cases, including removed warnings and automated actions); `data.key` (0600) is the key. |
 | `reactionroles` | `modules/reactionroles/` | `guilds/<guildID>.yml` (0600, atomic): panel list with name/enabled/channel/embed/mappings and module-owned posted state (message ID, posted channel, synced emoji list). |
 | `leveling` | `modules/leveling/` | `leveling.db` (SQLite, WAL, 0700 dir): `guild_config` (per-guild settings), `guild_reward` and `guild_ignored` (reward roles, ignored channels/roles), `member_xp` and `member_reward_role` (XP, message/voice counters, granted reward roles), `channel_checkpoint` (per-channel catch-up cursors) and `guild_state` (last-seen watermark). No YAML/JSON files. |
+| `announce` | `modules/announce/` | `announce-history/<guildID>.json` (0600, atomic, **AES-256-GCM encrypted**): the per-guild recent-sends history (`next_id` + newest 200 records: truncated message body, author, source/target channels, sent message ids, `@everyone` flag), served to the dashboard Announce tab. `data.key` (0600) is the key. Feature settings live in the **core** `config.yml` `announce:` section (dashboard-edited), not under the data home. |
 
 ## Encryption at rest
 
-Ticket and moderation state holds API Data (message content, user records), so
+Ticket, moderation and announce-history state holds API Data (message content, user records), so
 it is encrypted on disk rather than relying on filesystem permissions alone.
 `internal/securefile` implements AES-256-GCM with a random 96-bit nonce per
 file and a 5-byte magic header (`MFAT` + version).
@@ -27,6 +28,7 @@ file and a 5-byte magic header (`MFAT` + version).
 |---|---|
 | `modules/tickets/data.key` | encrypts everything under `modules/tickets/tickets/` (ticket JSON, `index.json`, transcripts, mirrored attachments) |
 | `modules/moderation/data.key` | encrypts `modules/moderation/cases/*.json` |
+| `modules/announce/data.key` | encrypts `modules/announce/announce-history/*.json` |
 
 - Keys are generated on first load at 0600 and are **never** in `config.yml`,
   `.env` or the repo. Back them up with the data: without the key the files are

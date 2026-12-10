@@ -982,7 +982,7 @@ feature modules are compiled-in and managed with /modules enable|disable
    `New() modules.Module`.
 2. Register the constructor in `cmd/bot/main.go`'s
    `ModMgr.RegisterBuiltinsWithFilter(...)` call next to
-   `cleanup.New, tickets.New, imagefilter.New, welcome.New, moderation.New, reactionroles.New, leveling.New`.
+   `cleanup.New, tickets.New, imagefilter.New, welcome.New, moderation.New, reactionroles.New, leveling.New, announce.New`.
 3. Build and restart. The builtin is gated through the `enabled_modules` config
    map (a missing key means enabled); restart the bot to apply the change.
 
