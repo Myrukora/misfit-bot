@@ -108,6 +108,7 @@ func (m *AnnounceModule) sendDraft(e *events.ComponentInteractionCreate, d *draf
 	m.editLifecycleEmbed(d, sentEmbed(d, jumpURL, sameChannel), nil)
 	m.journal("sent", d, sentID.String(), pingFired)
 	m.publishAudit(d, jumpURL, pingFired)
+	m.recordHistory(d, sentID, pingFired)
 }
 
 // sendFail tells the presser why the send did not go through, after the

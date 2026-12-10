@@ -290,7 +290,7 @@ func (m *DashboardModule) requireGuild(guildID string, next http.HandlerFunc) ht
 // subtree under /api/guilds/<gid>/.
 func isGuildModuleSubtree(name string) bool {
 	switch name {
-	case "reactionroles", "moderation", "welcome", "imagefilter", "leveling":
+	case "reactionroles", "moderation", "welcome", "imagefilter", "leveling", "announce":
 		return true
 	}
 	return false

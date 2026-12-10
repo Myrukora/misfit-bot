@@ -797,6 +797,10 @@ func (m *DashboardModule) routeAPI(w http.ResponseWriter, r *http.Request, parts
 			m.routeLevelingAPI(w, r, meth, parts)
 			return
 		}
+		if len(parts) >= 3 && parts[2] == "announce" {
+			m.routeAnnounceAPI(w, r, meth, parts)
+			return
+		}
 		// Only the bare listing is a valid endpoint; an unknown guild
 		// subtree must not silently return the whole guild list.
 		if len(parts) != 1 {

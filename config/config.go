@@ -460,6 +460,28 @@ func (c *Config) SetImageFilter(sec ImageFilterConfig) error {
 	return nil
 }
 
+// SetAnnounceGuild replaces one guild's announce entry and saves config.yml.
+// If the save fails, the previous entry (or the absence of one) is restored:
+// a config the disk doesn't have must never drive the gates.
+func (c *Config) SetAnnounceGuild(guildID string, g AnnounceGuild) error {
+	cfgMu.Lock()
+	defer cfgMu.Unlock()
+	if c.Announce.Guilds == nil {
+		c.Announce.Guilds = map[string]AnnounceGuild{}
+	}
+	prev, had := c.Announce.Guilds[guildID]
+	c.Announce.Guilds[guildID] = g
+	if err := c.saveLocked(filepath.Dir(c.FilePath)); err != nil {
+		if had {
+			c.Announce.Guilds[guildID] = prev
+		} else {
+			delete(c.Announce.Guilds, guildID)
+		}
+		return err
+	}
+	return nil
+}
+
 // GetAnnounce returns a copy of the announce section. The guild entries are
 // deep copied (including the Enabled pointer and both allowlists) so a caller
 // can never mutate the live config through a returned value.
