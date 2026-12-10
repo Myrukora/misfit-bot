@@ -67,9 +67,8 @@ type overwriteEntry struct {
 // effectiveChannelPerms computes a member's effective permissions in one
 // channel following Discord's model: start from the guild @everyone base, OR
 // in every role the member holds, then apply overwrites in order
-// (@everyone, roles by ascending position, member last), each as
-// (perms &^ deny) | allow. ADMINISTRATOR in the guild-level result bypasses
-// overwrites entirely.
+// (@everyone, roles by ascending position, member last). ADMINISTRATOR in
+// the guild-level result bypasses overwrites entirely.
 func effectiveChannelPerms(base discord.Permissions, roles []rolePerms, memberRoleIDs []snowflake.ID, overwrites []overwriteEntry, memberID, guildID snowflake.ID) discord.Permissions {
 	perms := base
 	byID := make(map[snowflake.ID]rolePerms, len(roles))
@@ -81,6 +80,19 @@ func effectiveChannelPerms(base discord.Permissions, roles []rolePerms, memberRo
 			perms |= r.perms
 		}
 	}
+	return guildPermsToChannel(perms, overwrites, memberRoleIDs, memberID, guildID)
+}
+
+// guildPermsToChannel applies channel overwrites to a member's ALREADY
+// COMPUTED guild-level effective permissions: overwrite order is @everyone,
+// then roles by ascending position, then the member last, each as
+// (perms &^ deny) | allow. ADMINISTRATOR bypasses overwrites entirely.
+//
+// This is the seam the command layer uses: the bot adapter's
+// GetUserPermissions already returns the member's guild-level permissions
+// (cache-computed, Discord's model), so only the overwrite step is redone
+// here.
+func guildPermsToChannel(perms discord.Permissions, overwrites []overwriteEntry, memberRoleIDs []snowflake.ID, memberID, guildID snowflake.ID) discord.Permissions {
 	if perms.Has(discord.PermissionAdministrator) {
 		return ^discord.Permissions(0)
 	}
