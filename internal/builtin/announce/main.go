@@ -9,6 +9,8 @@ package announce
 import (
 	"sync"
 
+	"github.com/disgoorg/disgo/discord"
+
 	corecfg "github.com/misfit/bot/config"
 
 	"github.com/misfit/bot/commands"
@@ -38,9 +40,30 @@ func (m *AnnounceModule) Description() string {
 func (m *AnnounceModule) Author() string         { return "misfit-bot" }
 func (m *AnnounceModule) Dependencies() []string { return nil }
 
-// SlashCommands is nil in the skeleton; /say and /announce land with the
-// command tasks and are exposed through this method.
-func (m *AnnounceModule) SlashCommands() []commands.SlashCommand { return nil }
+// SlashCommands exposes the module's user-facing commands. All configuration
+// lives in the dashboard and the announce: config section; this module
+// registers no management commands.
+func (m *AnnounceModule) SlashCommands() []commands.SlashCommand {
+	return []commands.SlashCommand{
+		{
+			Name:         "say",
+			Description:  "Post a short message as the bot",
+			Category:     "Announce",
+			Usage:        "say <text> [channel]",
+			RequiredPerm: discord.PermissionManageMessages,
+			Options: []discord.ApplicationCommandOption{
+				discord.ApplicationCommandOptionString{
+					Name: "text", Description: "Message to post", Required: true,
+				},
+				discord.ApplicationCommandOptionChannel{
+					Name: "channel", Description: "Channel to post in (default: this one)",
+					ChannelTypes: sayChannelTypes,
+				},
+			},
+			Execute: m.sayCommand,
+		},
+	}
+}
 
 // OnLoad stores the module context and the core config handle. Settings are
 // read live from the core config on every command (GetAnnounce), so a
