@@ -1,6 +1,7 @@
 package announce
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -47,6 +48,12 @@ func capturedEmbed(d *draft) discord.Embed {
 	if d.note != "" {
 		e = e.AddFields(discord.EmbedField{Name: "Mentions", Value: d.note})
 	}
+	if len(d.embeds) > 0 && d.suppressEmbeds {
+		e = e.AddFields(discord.EmbedField{
+			Name:  "Embeds",
+			Value: embedCount(len(d.embeds)) + " will not be sent: embeds are off on this server.",
+		})
+	}
 	if d.hasPoll {
 		e = e.AddFields(discord.EmbedField{Name: "Poll", Value: "Polls cannot be forwarded and will be dropped."})
 	}
@@ -56,10 +63,20 @@ func capturedEmbed(d *draft) discord.Embed {
 	return e
 }
 
+// embedCount phrases how many captured embeds a send will drop, agreeing with
+// the number it prints.
+func embedCount(n int) string {
+	if n == 1 {
+		return "1 embed"
+	}
+	return strconv.Itoa(n) + " embeds"
+}
+
 // sentEmbed is the SENT state: jump link to the forwarded message. On the
 // same-channel skip the message was already live in the target, so the
 // description says "Already in" and the jump points at the source message.
-func sentEmbed(d *draft, jumpURL string, sameChannel bool) discord.Embed {
+// dropped counts the captured embeds left out of the post.
+func sentEmbed(d *draft, jumpURL string, sameChannel bool, dropped int) discord.Embed {
 	desc := "Posted to <#" + d.targetID + ">."
 	if sameChannel {
 		desc = "Already in <#" + d.targetID + ">."
@@ -70,6 +87,12 @@ func sentEmbed(d *draft, jumpURL string, sameChannel bool) discord.Embed {
 		WithColor(embed.ColorSuccess).
 		WithTimestamp(time.Now().UTC()).
 		AddFields(discord.EmbedField{Name: "Message", Value: "[Jump](" + jumpURL + ")"})
+	if dropped > 0 {
+		e = e.AddFields(discord.EmbedField{
+			Name:  "Embeds",
+			Value: embedCount(dropped) + " not sent: embeds are off on this server.",
+		})
+	}
 	if d.guildName != "" {
 		e = e.WithFooter(d.guildName, "")
 	}

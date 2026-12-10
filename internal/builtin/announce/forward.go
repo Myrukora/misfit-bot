@@ -26,6 +26,21 @@ func allowedMentionsFor(hasPing, flagOn, canPing bool) *discord.AllowedMentions 
 	return &discord.AllowedMentions{Parse: parse}
 }
 
+// forwardEmbeds picks the embeds the forward will actually post. Suppress
+// embeds drops the ones captured from the source message; the returned count
+// is what the confirm and sent embeds report as dropped, so a staff member
+// never sees a silent difference between their draft and the post.
+//
+// The captured embeds are explicit payload, not generated link previews, so
+// MessageFlagSuppressEmbeds alone would leave them fully visible: dropping
+// them from the send is the only thing that actually removes them.
+func forwardEmbeds(d *draft, suppress bool) (embeds []discord.Embed, dropped int) {
+	if suppress && len(d.embeds) > 0 {
+		return nil, len(d.embeds)
+	}
+	return d.embeds, 0
+}
+
 // sendDraft forwards a captured draft to the target channel (plan section
 // 4). Order: fresh capability + bot-permission re-checks, defer, build,
 // send, flip to sent, edit the lifecycle embed, audit.
@@ -54,15 +69,18 @@ func (m *AnnounceModule) sendDraft(e *events.ComponentInteractionCreate, d *draf
 	e.DeferUpdateMessage()
 
 	pingFired := d.hasPing && settings.AllowEveryone && canPing
+	embeds, dropped := forwardEmbeds(d, settings.SuppressEmbeds)
 	mc := discord.MessageCreate{
 		Content:         d.content,
-		Embeds:          d.embeds,
+		Embeds:          embeds,
 		AllowedMentions: allowedMentionsFor(d.hasPing, settings.AllowEveryone, canPing),
 	}
 	if len(d.stickerIDs) > 0 {
 		mc = mc.WithStickers(d.stickerIDs...)
 	}
 	if settings.SuppressEmbeds {
+		// Also stops Discord from generating previews for bare URLs in the
+		// content; the captured embeds were dropped above.
 		mc = mc.WithSuppressEmbeds(true)
 	}
 	for _, f := range d.files {
@@ -105,7 +123,10 @@ func (m *AnnounceModule) sendDraft(e *events.ComponentInteractionCreate, d *draf
 	guildID, _ := snowflake.Parse(d.guildID)
 	targetID, _ := snowflake.Parse(d.targetID)
 	jumpURL := discord.MessageURL(guildID, targetID, sentID)
-	m.editLifecycleEmbed(d, sentEmbed(d, jumpURL, sameChannel), nil)
+	if sameChannel {
+		dropped = 0
+	}
+	m.editLifecycleEmbed(d, sentEmbed(d, jumpURL, sameChannel, dropped), nil)
 	m.journal("sent", d, sentID.String(), pingFired)
 	m.publishAudit(d, jumpURL, pingFired)
 	m.recordHistory(d, sentID, pingFired)

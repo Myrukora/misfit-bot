@@ -164,6 +164,7 @@ func (m *AnnounceModule) capture(d *draft, msg discord.Message) {
 
 	d.content = msg.Content
 	d.embeds = copyEmbeds(msg.Embeds)
+	d.suppressEmbeds = settings.SuppressEmbeds
 	d.files = files
 	d.stickerIDs = nil
 	for _, s := range msg.StickerItems {

@@ -41,7 +41,9 @@ func (m *AnnounceModule) WebConfigSchema() []modules.ConfigField {
 		guild("enabled", "Announcements", "Allow /announce in this server.", modules.FieldTypeToggle),
 		guild("allow_everyone", "Allow @everyone pings", "Let forwarded announcements ping @everyone. Invokers still need the Mention @everyone permission.", modules.FieldTypeToggle),
 		guild("audit_channel", "Audit channel", "Post an embed for every sent announcement to this channel.", modules.FieldTypeChannel),
-		guild("suppress_embeds", "Suppress link previews", "Do not auto-embed bare URLs in forwarded announcements.", modules.FieldTypeToggle),
+		guild("suppress_embeds", "Suppress embeds",
+			"Drop embeds copied from the staff message and stop link previews on forwards. Empty posts read clean without preview cards.",
+			modules.FieldTypeToggle),
 	}
 	ttl := guild("ttl_seconds", "Draft lifetime (seconds)", "How long an armed or captured draft waits before it expires.", modules.FieldTypeNumber)
 	ttl.Min = floatPtr(ttlMinSeconds)

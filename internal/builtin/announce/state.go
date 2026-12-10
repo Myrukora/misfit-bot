@@ -93,10 +93,13 @@ type draft struct {
 	files       []capturedFile
 	stickerIDs  []snowflake.ID
 	sourceMsgID snowflake.ID
-	hasPing     bool // content carries an @everyone or @here token
-	hasPoll     bool
-	pingedRoles []snowflake.ID // roles the source message mentioned
-	note        string         // confirm-embed warning (everyone/poll)
+	// suppressEmbeds mirrors the guild setting as of capture, so the confirm
+	// embed can say up front what the send will drop.
+	suppressEmbeds bool
+	hasPing        bool // content carries an @everyone or @here token
+	hasPoll        bool
+	pingedRoles    []snowflake.ID // roles the source message mentioned
+	note           string         // confirm-embed warning (everyone/poll)
 
 	// armCanPing is the arm-time Mention-@everyone capability snapshot, used
 	// for the confirm-embed warning. Send re-reads the capability fresh;
