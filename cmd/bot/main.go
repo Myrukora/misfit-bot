@@ -21,6 +21,7 @@ import (
 	"github.com/misfit/bot/commands"
 	"github.com/misfit/bot/config"
 	"github.com/misfit/bot/embed"
+	"github.com/misfit/bot/internal/builtin/announce"
 	"github.com/misfit/bot/internal/builtin/cleanup"
 	"github.com/misfit/bot/internal/builtin/imagefilter"
 	"github.com/misfit/bot/internal/builtin/leveling"
@@ -435,7 +436,7 @@ func run() bool {
 			}
 			return out
 		},
-	}, cleanup.New, tickets.New, imagefilter.New, welcome.New, moderation.New, reactionroles.New, leveling.New); err != nil {
+	}, cleanup.New, tickets.New, imagefilter.New, welcome.New, moderation.New, reactionroles.New, leveling.New, announce.New); err != nil {
 		Log.Error("Failed to register builtin modules: %v", err)
 	}
 	registerSlashCommands()
