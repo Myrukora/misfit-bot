@@ -16,7 +16,11 @@ import (
 func TestAuditLogRecordReloadFilterRetention(t *testing.T) {
 	dir := t.TempDir()
 	a := newAuditLog(dir, deadlockLogger{})
-	fixed := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	// Anchor to the real clock: newAuditLog loads the file with the real
+	// now BEFORE the test can swap a.now, so a hardcoded past date would
+	// age out of the 30-day retention window and the reload would come
+	// back empty (this test was a time bomb until late November 2026).
+	fixed := time.Now().UTC()
 	a.now = func() time.Time { return fixed }
 
 	a.record(auditEntry{Time: fixed.Add(-31 * 24 * time.Hour), Event: "page", Action: "GET /old"})
