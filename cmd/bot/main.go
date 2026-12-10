@@ -794,6 +794,12 @@ func onSlashCommand(event *events.ApplicationCommandInteractionCreate) {
 			scheduleInteractionAutoDelete(embeds, msg.ID)
 			return nil
 		},
+		// RespondMessage answers with an arbitrary message (content, embeds,
+		// components) and returns it so the caller can edit it in place.
+		RespondMessage: func(mc discord.MessageCreate) (*discord.Message, error) {
+			ensureDeferred()
+			return Client.Rest.CreateFollowupMessage(event.Client().ApplicationID, event.Token(), mc)
+		},
 	}
 
 	guildOwnerID := ba.GetGuildOwnerID(guildID)

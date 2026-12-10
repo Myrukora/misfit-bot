@@ -45,6 +45,11 @@ type Context struct {
 	// embeds). Nil for MCP-executed commands, which cannot attach files;
 	// callers must fall back to Respond.
 	RespondWithFiles func(files []*discord.File, embeds ...discord.Embed) error
+	// RespondMessage answers with an arbitrary message (content, embeds,
+	// components) and returns the created message so the caller can edit it
+	// in place later. Only valid for Discord-dispatched invocations; Nil for
+	// MCP-executed commands, which callers must detect and fall back from.
+	RespondMessage func(mc discord.MessageCreate) (*discord.Message, error)
 	// Modal sends a modal as the interaction's INITIAL response. It is only
 	// valid inside RawModal (the dispatcher has not deferred yet); it is nil
 	// everywhere else, including Execute and MCP execution. Callers that want
