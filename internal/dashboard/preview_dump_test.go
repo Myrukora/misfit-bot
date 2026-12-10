@@ -27,6 +27,7 @@ func previewData(level string) renderData {
 	d.ShowModeration = true
 	d.ShowReactionRoles = true
 	d.ShowLeveling = true
+	d.ShowAnnounce = true
 	return d
 }
 
@@ -198,6 +199,7 @@ func TestPreviewDumpRedesign(t *testing.T) {
 				},
 			},
 		}, true},
+		{"announce.html", "gannounce", "rd_announce", announcePageData{Guild: "1"}, true},
 		{"reactionroles.html", "greactionroles", "rd_reactionroles", map[string]any{
 			"guild":    "1",
 			"admin":    true,
@@ -317,6 +319,15 @@ func TestPreviewDumpRedesign(t *testing.T) {
 					{Key: "transcript_channel", Label: "Transcript channel", Type: "channel", Value: "c1", GuildScoped: true, GuildID: "1", Entities: []entityOpt{{ID: "c1", Name: "general"}, {ID: "c2", Name: "mod-log"}}},
 					{Key: "welcome_message", Label: "Welcome message", Type: "textarea", Value: "hey {user}", GuildScoped: true, GuildID: "1"},
 					{Key: "max_open", Label: "Max open tickets", Type: "number", Value: "3", Min: "1", Max: "20", Step: "1", GuildScoped: true, GuildID: "1"},
+				}},
+				{Name: "announce", Fields: []fieldRender{
+					{Key: "enabled", Label: "Announcements", Help: "Allow /announce in this server.", Type: "toggle", Value: "true", GuildScoped: true, GuildID: "1"},
+					{Key: "allow_everyone", Label: "Allow @everyone pings", Help: "Let forwarded announcements ping @everyone. Invokers still need the Mention @everyone permission.", Type: "toggle", Value: "false", GuildScoped: true, GuildID: "1"},
+					{Key: "audit_channel", Label: "Audit channel", Help: "Post an embed for every sent announcement to this channel.", Type: "channel", Value: "c2", GuildScoped: true, GuildID: "1", Entities: []entityOpt{{ID: "c1", Name: "general"}, {ID: "c2", Name: "mod-log"}}},
+					{Key: "suppress_embeds", Label: "Suppress link previews", Help: "Do not auto-embed bare URLs in forwarded announcements.", Type: "toggle", Value: "false", GuildScoped: true, GuildID: "1"},
+					{Key: "ttl_seconds", Label: "Draft lifetime (seconds)", Help: "How long an armed or captured draft waits before it expires.", Type: "number", Value: "300", Min: "30", Max: "3600", Step: "30", GuildScoped: true, GuildID: "1"},
+					{Key: "allow_users", Label: "Allowed users", Help: "User IDs allowed to run /announce, comma or newline separated. Empty means no restriction.", Type: "text", Value: "111, 9", GuildScoped: true, GuildID: "1"},
+					{Key: "allow_roles", Label: "Allowed roles", Help: "Role IDs allowed to run /announce, comma or newline separated. Empty means no restriction.", Type: "text", Value: "", GuildScoped: true, GuildID: "1"},
 				}},
 			},
 		}, true},

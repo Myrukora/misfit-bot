@@ -48,9 +48,26 @@ func (m *AnnounceModule) WebConfigSchema() []modules.ConfigField {
 	ttl.Max = floatPtr(ttlMaxSeconds)
 	ttl.Step = floatPtr(30)
 	fields = append(fields, ttl)
+	// Allowlists render as text fields, not pickers: the generic panel's
+	// role/user pickers are single-select and a single-select write would
+	// replace (and silently truncate) the whole list. Comma or newline
+	// separated IDs match the leveling ignored-channels precedent, and
+	// WebSetConfig parses both separators and dedupes.
 	fields = append(fields,
-		guild("allow_users", "Allowed users", "User IDs allowed to run /announce. Empty means no restriction.", modules.FieldTypeUser),
-		guild("allow_roles", "Allowed roles", "Role IDs allowed to run /announce. Empty means no restriction.", modules.FieldTypeRole),
+		modules.ConfigField{
+			Key: "allow_users", Label: "Allowed users",
+			Help:        "User IDs allowed to run /announce, comma or newline separated. Empty means no restriction.",
+			Type:        modules.FieldTypeText,
+			Scope:       "guild",
+			GuildScoped: true,
+		},
+		modules.ConfigField{
+			Key: "allow_roles", Label: "Allowed roles",
+			Help:        "Role IDs allowed to run /announce, comma or newline separated. Empty means no restriction.",
+			Type:        modules.FieldTypeText,
+			Scope:       "guild",
+			GuildScoped: true,
+		},
 	)
 	return fields
 }

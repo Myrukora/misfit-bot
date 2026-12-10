@@ -30,8 +30,10 @@ func TestWebConfigSchema(t *testing.T) {
 		"audit_channel":   modules.FieldTypeChannel,
 		"suppress_embeds": modules.FieldTypeToggle,
 		"ttl_seconds":     modules.FieldTypeNumber,
-		"allow_users":     modules.FieldTypeUser,
-		"allow_roles":     modules.FieldTypeRole,
+		// Text, not pickers: the generic role/user pickers are single-select
+		// and would truncate a multi-ID allowlist on every save.
+		"allow_users": modules.FieldTypeText,
+		"allow_roles": modules.FieldTypeText,
 	}
 	if len(schema) != len(want) {
 		t.Fatalf("schema has %d fields, want %d", len(schema), len(want))
