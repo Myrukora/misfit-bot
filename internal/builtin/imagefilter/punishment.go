@@ -1,10 +1,12 @@
 package imagefilter
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -19,6 +21,42 @@ import (
 //   - REST failures go to the log channel as a red embed, never to the
 //     detection channel; terminal log always
 //   - detection log embed carries score + channel + the image (proxy_url)
+//   - a delete finding the message ALREADY GONE (10008) is not a failure:
+//     staff, another bot or the author got there first. The detection is
+//     still recorded, with an accurate note instead of a misleading
+//     "no permission" warning about a message that no longer exists.
+
+// deleteState classifies the outcome of the message delete.
+type deleteState int
+
+const (
+	deleteSucceeded   deleteState = iota // deleted by us, or no delete configured
+	deleteAlreadyGone                    // 10008: someone else deleted it first
+	deleteFailed                         // our delete errored (permissions, etc.)
+)
+
+// isUnknownMessageErr reports whether err is Discord's 10008 "Unknown
+// Message" — the message was already deleted. Same check the tickets module
+// uses (tickets/logchan.go).
+func isUnknownMessageErr(err error) bool {
+	var rerr *rest.Error
+	return errors.As(err, &rerr) && rerr.Code == rest.JSONErrorCodeUnknownMessage
+}
+
+// deleteNote describes a delete outcome that differs from the happy path (we
+// deleted the message ourselves), for the log embed. Empty when there is
+// nothing to explain. Error text goes in backticks, matching the failure
+// embed's **Error:** convention.
+func deleteNote(state deleteState, err error) string {
+	switch state {
+	case deleteAlreadyGone:
+		return "already deleted"
+	case deleteFailed:
+		return fmt.Sprintf("delete FAILED: `%v`", err)
+	default:
+		return ""
+	}
+}
 
 // executePunishment runs the configured actions for one detected message.
 // Called on the manager worker (slow REST calls are fine there).
@@ -28,9 +66,20 @@ func (m *ImageFilterModule) executePunishment(j job, score float64, settings Gui
 	if settings.Punishment == PunishNone && !settings.DeleteOnNone {
 		shouldDelete = false
 	}
+	state := deleteSucceeded
+	var deleteErr error
 	if shouldDelete {
 		if err := m.ctx.Rest.DeleteMessage(parseSnowflake(j.channelID), parseSnowflake(j.messageID)); err != nil {
-			m.ctx.Logger.Warn("imagefilter: no permission to delete message in guild %s: %v", j.guildID, err)
+			if isUnknownMessageErr(err) {
+				// Already gone — which IS the goal. Record the detection
+				// with an accurate note; the punishment still stands.
+				state = deleteAlreadyGone
+				m.ctx.Logger.Info("imagefilter: message %s in guild %s was already deleted", j.messageID, j.guildID)
+			} else {
+				state = deleteFailed
+				deleteErr = err
+				m.ctx.Logger.Warn("imagefilter: could not delete message in guild %s: %v", j.guildID, err)
+			}
 		}
 	}
 
@@ -72,17 +121,32 @@ func (m *ImageFilterModule) executePunishment(j job, score float64, settings Gui
 			}
 		}
 	} else if shouldDelete {
-		action = "Message Deleted (No Punishment)"
+		switch state {
+		case deleteAlreadyGone:
+			action = "Already Deleted (No Punishment)"
+		case deleteFailed:
+			action = "Delete Failed (No Punishment)"
+		default:
+			action = "Message Deleted (No Punishment)"
+		}
 	}
 
 	if failure != nil {
-		m.logPunishment(j, settings, score, "❌ Image spam punishment failed",
-			fmt.Sprintf("**Punishment:** %s (FAILED)\n**Error:** `%v`", settings.Punishment, failure),
-			"failure log")
+		detail := fmt.Sprintf("**Punishment:** %s (FAILED)\n**Error:** `%v`", settings.Punishment, failure)
+		if note := deleteNote(state, deleteErr); note != "" {
+			detail += "\n**Message:** " + note
+		}
+		m.logPunishment(j, settings, score, "❌ Image spam punishment failed", detail, "failure log")
 		return
 	}
-	m.logPunishment(j, settings, score, "🛑 Image spam detected",
-		fmt.Sprintf("**Action:** %s", action), "detection log")
+	detail := fmt.Sprintf("**Action:** %s", action)
+	// The action line is about the punishment; surface a delete outcome
+	// that differs from the happy path separately, so staff see the whole
+	// picture. (With no punishment the action line already carries it.)
+	if note := deleteNote(state, deleteErr); note != "" && settings.Punishment != PunishNone {
+		detail += "\n**Message:** " + note
+	}
+	m.logPunishment(j, settings, score, "🛑 Image spam detected", detail, "detection log")
 }
 
 // isImmune: guild owner always; otherwise the author is immune when their top

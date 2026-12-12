@@ -37,14 +37,15 @@ type recordingRest struct {
 	fallbackMembers map[snowflake.ID]discord.Member
 	guildOwner      snowflake.ID // non-zero → GetGuild reports this owner
 	fallbackCalls   int
-	nilMember       bool // model a 2xx body decoding to JSON null
+	nilMember       bool  // model a 2xx body decoding to JSON null
+	deleteErr       error // when set, DeleteMessage fails with it
 }
 
 func (r *recordingRest) DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.deleted = append(r.deleted, messageID)
-	return nil
+	return r.deleteErr
 }
 
 func (r *recordingRest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error) {
@@ -405,5 +406,106 @@ func TestImmuneResolvesOwnerOverRESTOnCacheMiss(t *testing.T) {
 	}
 	if mod.isImmune("1", "8") {
 		t.Fatal("a non-owner without roles must not be immune")
+	}
+}
+
+// TestPunishmentAlreadyDeleted pins the 10008 handling: a message already
+// deleted by someone else (staff, another bot, the author) is NOT a failure
+// of the filter. The detection is still logged with an accurate note — never
+// a misleading "no permission" warning — and the punishment still runs.
+func TestPunishmentAlreadyDeleted(t *testing.T) {
+	unknown := &rest.Error{Code: rest.JSONErrorCodeUnknownMessage, Message: "Unknown Message"}
+
+	t.Run("the punishment runs and the embed notes the outcome", func(t *testing.T) {
+		mod, r, b := newPunishHarness(t)
+		b.members["1/7"] = &discord.Member{User: discord.User{ID: 7}, RoleIDs: []snowflake.ID{50}}
+		b.roles["1/50"] = &discord.Role{ID: 50, Position: 1}
+		r.deleteErr = unknown
+		logs := &recordingLogger{}
+		mod.ctx.Logger = logs
+
+		mod.executePunishment(testJob(), 0.99, GuildConfig{Punishment: PunishMute, MuteDuration: 600, LogChannel: "555"})
+
+		if len(r.muted) != 1 {
+			t.Error("the punishment must still run when the message is already gone")
+		}
+		if len(r.embeds) != 1 {
+			t.Fatalf("embeds = %d, want 1 (the detection is still recorded)", len(r.embeds))
+		}
+		if !strings.Contains(r.embeds[0].Description, "already deleted") {
+			t.Errorf("embed description missing the already-deleted note:\n%s", r.embeds[0].Description)
+		}
+		if logs.has("no permission") {
+			t.Error("10008 must never be reported as a permission failure")
+		}
+		if !logs.has("already deleted") {
+			t.Error("the already-deleted case must be logged")
+		}
+	})
+
+	t.Run("none + delete_on_none reports the already-deleted action", func(t *testing.T) {
+		mod, r, _ := newPunishHarness(t)
+		r.deleteErr = unknown
+
+		mod.executePunishment(testJob(), 0.99, GuildConfig{Punishment: PunishNone, DeleteOnNone: true, LogChannel: "555"})
+
+		if len(r.embeds) != 1 || !strings.Contains(r.embeds[0].Description, "Already Deleted") {
+			t.Errorf("action must say the message was already deleted:\n%+v", r.embeds)
+		}
+	})
+}
+
+// TestPunishmentFailureCarriesDeleteOutcome pins the completeness rule: when
+// the punishment ALSO fails, the failure embed still surfaces the delete
+// outcome, so the message's fate is never invisible.
+func TestPunishmentFailureCarriesDeleteOutcome(t *testing.T) {
+	mod, r, b := newPunishHarness(t)
+	b.members["1/7"] = &discord.Member{User: discord.User{ID: 7}, RoleIDs: []snowflake.ID{50}}
+	b.roles["1/50"] = &discord.Role{ID: 50, Position: 1}
+	r.deleteErr = &rest.Error{Code: rest.JSONErrorCodeUnknownMessage, Message: "Unknown Message"}
+	mod.ctx.Rest = &failingBanRest{recordingRest: r}
+
+	mod.executePunishment(testJob(), 0.99, GuildConfig{Punishment: PunishBan, LogChannel: "555"})
+
+	if len(r.embeds) != 1 {
+		t.Fatalf("embeds = %d, want 1 (the failure embed)", len(r.embeds))
+	}
+	e := r.embeds[0]
+	if !strings.Contains(e.Title, "failed") {
+		t.Errorf("title = %q, want the failure title", e.Title)
+	}
+	if !strings.Contains(e.Description, "already deleted") {
+		t.Errorf("failure embed must carry the delete outcome:\n%s", e.Description)
+	}
+}
+
+// TestPunishmentDeleteFailure pins the real delete failure (permissions etc.):
+// logged as such, surfaced in the detection embed so staff see the message
+// survived, and never disguised as a punishment failure — the punishment
+// itself may well have succeeded.
+func TestPunishmentDeleteFailure(t *testing.T) {
+	mod, r, b := newPunishHarness(t)
+	b.members["1/7"] = &discord.Member{User: discord.User{ID: 7}, RoleIDs: []snowflake.ID{50}}
+	b.roles["1/50"] = &discord.Role{ID: 50, Position: 1}
+	r.deleteErr = errors.New("50013: Missing Permissions")
+	logs := &recordingLogger{}
+	mod.ctx.Logger = logs
+
+	mod.executePunishment(testJob(), 0.99, GuildConfig{Punishment: PunishMute, MuteDuration: 600, LogChannel: "555"})
+
+	if len(r.muted) != 1 {
+		t.Error("the punishment must still run when only the delete failed")
+	}
+	if len(r.embeds) != 1 {
+		t.Fatalf("embeds = %d, want 1", len(r.embeds))
+	}
+	if !strings.Contains(r.embeds[0].Title, "detected") {
+		t.Errorf("a delete failure must not masquerade as a punishment failure: %q", r.embeds[0].Title)
+	}
+	if !strings.Contains(r.embeds[0].Description, "delete FAILED") {
+		t.Errorf("embed description missing the delete failure:\n%s", r.embeds[0].Description)
+	}
+	if !logs.has("could not delete") {
+		t.Error("the delete failure must be logged")
 	}
 }
