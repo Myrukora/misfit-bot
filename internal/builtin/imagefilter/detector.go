@@ -7,8 +7,10 @@ import (
 )
 
 // registerDetector subscribes the guild message hook. The gateway goroutine
-// only does cheap gating; everything heavy (fetch, embed, compare, punish)
-// happens on the manager's worker via job submission (never blocks dispatch).
+// only does cheap gating; the image bytes are grabbed immediately at event
+// time (prefetch.go — fetch-before-delete, so a later deletion cannot 404 the
+// CDN URL), while embedding, comparison and punishment happen on the
+// manager's worker (never blocks dispatch).
 func (m *ImageFilterModule) registerDetector() {
 	m.ctx.Events.AddGuildMessageCreate(func(e *events.GuildMessageCreate) {
 		defer func() {
@@ -86,11 +88,13 @@ func (m *ImageFilterModule) gateMessage(e *events.GuildMessageCreate) {
 	if !m.mgr.warm() {
 		return // cold model: skip silently (dashboard shows the state)
 	}
-	// Submit EVERY image attachment (Python parity: the retired module checked
+	// Grab EVERY image attachment (Python parity: the retired module checked
 	// every attachment on the message and punished on the first one over the
 	// threshold). A message with several images is fully covered instead of
 	// stopping at the first one — a spam poster can put the bad image second.
-	// Identical URLs are submitted once.
+	// Identical URLs are grabbed once. grab() downloads the bytes at event
+	// time (fetch-before-delete): a staff deletion right after the post can
+	// no longer 404 the CDN URL before we ever see the image.
 	seen := make(map[string]struct{}, len(e.Message.Attachments))
 	for _, att := range e.Message.Attachments {
 		ct := ""
@@ -104,7 +108,7 @@ func (m *ImageFilterModule) gateMessage(e *events.GuildMessageCreate) {
 			continue
 		}
 		seen[att.ProxyURL] = struct{}{}
-		m.mgr.submit(job{
+		m.mgr.grab(job{
 			guildID:   guildID,
 			channelID: e.Message.ChannelID.String(),
 			messageID: e.Message.ID.String(),

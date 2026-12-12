@@ -21,13 +21,16 @@ type refEmbed struct {
 	vec  []float32
 }
 
-// job is one pending detection task (single image URL).
+// job is one pending detection task (single image URL). data, when non-empty,
+// holds the image bytes already fetched at event time (prefetch.go): the
+// worker then never touches the URL, so a deletion cannot 404 it.
 type job struct {
 	guildID   string
 	channelID string
 	messageID string
 	authorID  string
 	imageURL  string
+	data      []byte
 }
 
 // manager owns the model lifecycle (warm/cold refcount), per-guild reference
@@ -66,26 +69,38 @@ type manager struct {
 	refsVector string
 	refsGen    uint64
 
-	// Serialized worker: one goroutine consumes jobs; all heavy work (fetch,
-	// embed, punish) happens there, never on gateway/dashboard goroutines.
-	jobs      chan job
-	workerWg  sync.WaitGroup
-	workerRun bool
-	processed atomic.Int64 // completed jobs (monotonic; test-drain + status)
+	// Serialized worker: one goroutine consumes jobs; all heavy work (embed,
+	// compare, punish — and the fetch when the event-time prefetch did not
+	// land) happens there, never on gateway/dashboard goroutines.
+	jobs       chan job
+	fetchSlots chan struct{} // prefetch pool semaphore (prefetch.go)
+	workerWg   sync.WaitGroup
+	workerRun  bool
+	processed  atomic.Int64 // completed jobs (monotonic; test-drain + status)
+
+	// queuedImageBytes tracks the image bytes carried by QUEUED jobs. Once
+	// jobs carry data the queue-size bound no longer bounds RAM, so this is
+	// the real cap: handOff charges it, workerLoop releases it per job.
+	// maxQueuedBytes is that cap (default in prefetch.go; tests shrink it).
+	queuedImageBytes atomic.Int64
+	maxQueuedBytes   int64
 }
 
-// workerQueueSize bounds pending detections; over that, drop + warn (the bot
-// must not balloon RAM when a spam flood hits a cold model).
+// workerQueueSize bounds pending detections; over that, drop + warn. The RAM
+// bound itself is maxQueuedBytes (prefetch.go): queued jobs may carry image
+// bytes, so the queue count alone no longer caps memory.
 const workerQueueSize = 256
 
 func newManager(cfg *config, imgs *images, dataDir string, log modules.Logger) *manager {
 	m := &manager{
-		cfg:     cfg,
-		imgs:    imgs,
-		dataDir: dataDir,
-		log:     log,
-		refs:    map[string][]refEmbed{},
-		jobs:    make(chan job, workerQueueSize),
+		cfg:            cfg,
+		imgs:           imgs,
+		dataDir:        dataDir,
+		log:            log,
+		refs:           map[string][]refEmbed{},
+		jobs:           make(chan job, workerQueueSize),
+		fetchSlots:     make(chan struct{}, prefetchConcurrency),
+		maxQueuedBytes: defaultMaxQueuedImageBytes,
 	}
 	m.initFn = initRuntime
 	// loadClip returns *clipSession which satisfies embedder; wrap for the seam.
@@ -132,6 +147,8 @@ func (m *manager) workerLoop() {
 	for j := range m.jobs {
 		func() {
 			defer func() {
+				// Release the queued-bytes charge (runs on panic too).
+				m.queuedImageBytes.Add(-int64(len(j.data)))
 				m.processed.Add(1)
 				if r := recover(); r != nil {
 					m.log.Error("imagefilter: panic processing job (guild %s): %v", j.guildID, r)
@@ -460,13 +477,20 @@ func (m *manager) handleJob(j job) {
 	if sess == nil {
 		return
 	}
-	if m.fetchFn == nil {
-		return
-	}
-	data, err := m.fetchFn(j.imageURL)
-	if err != nil {
-		m.log.Error("imagefilter: fetch %s: %v", j.imageURL, err)
-		return
+	// Prefetched at event time whenever the pool had a slot (grab): a
+	// deletion after MESSAGE_CREATE can no longer 404 the CDN URL. The fetch
+	// here is the fallback — saturated pool, prefetch error, direct submit.
+	data := j.data
+	if len(data) == 0 {
+		if m.fetchFn == nil {
+			return
+		}
+		var err error
+		data, err = m.fetchFn(j.imageURL)
+		if err != nil {
+			m.log.Error("imagefilter: fetch %s: %v", j.imageURL, err)
+			return
+		}
 	}
 	tensor, err := Preprocess(data, sess.InputSize())
 	if err != nil {

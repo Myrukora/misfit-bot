@@ -1,8 +1,10 @@
 // Package imagefilter implements the image spam filter as a compiled-in
 // builtin: images posted in a guild are embedded with a CLIP vision tower
 // (ONNX Runtime, CPU) and compared by cosine similarity against that guild's
-// blacklisted reference images. All configuration lives on the dashboard —
-// the module registers no Discord commands.
+// blacklisted reference images. Attachment bytes are downloaded at event time
+// (fetch-before-delete, see prefetch.go) so a fast deletion cannot cost the
+// detection. All configuration lives on the dashboard — the module registers
+// no Discord commands.
 //
 // The CLIP session is refcounted across guilds: enabling the feature on the
 // first guild loads the model and keeps it warm; disabling it everywhere
