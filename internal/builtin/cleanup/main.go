@@ -101,6 +101,11 @@ func (m *CleanupModule) fetchMessages(channelID snowflake.ID, number int, before
 			if msg.CreatedAt.Before(cutoff) {
 				return collected, nil
 			}
+			// A deferred interaction response is the bot's pending acknowledgement.
+			// Deleting it makes the interaction webhook fail with 10008.
+			if msg.Flags.Has(discord.MessageFlagLoading) {
+				continue
+			}
 			if check(msg) {
 				collected = append(collected, msg)
 				if len(collected) >= number {
