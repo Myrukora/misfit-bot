@@ -59,6 +59,12 @@
           <span class="nav-label">Announce</span>
         </a>
         {{end}}
+        {{if .ShowRecorder}}
+        <a class="nav-item{{if eq .Page "grecorder"}} active{{end}}" href="/g/{{.GuildID}}/recorder">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></span>
+          <span class="nav-label">Recordings</span>
+        </a>
+        {{end}}
         <a class="nav-item{{if eq .Page "gmodules"}} active{{end}}" href="/g/{{.GuildID}}/modules">
           <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 16 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></span>
           <span class="nav-label">Modules</span>

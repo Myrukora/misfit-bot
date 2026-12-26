@@ -63,6 +63,9 @@ type renderData struct {
 	// ShowAnnounce: the announce builtin is loaded — server sidebars render the
 	// Announce history tab (the page itself still guards staff access).
 	ShowAnnounce bool
+	// ShowRecorder: the recorder builtin is loaded — server sidebars render the
+	// Recordings tab.
+	ShowRecorder bool
 	// GuildID/GuildName scope the sidebar to ONE server: when GuildID is set,
 	// header.html renders the server-scoped sidebar (server name + back-to-servers
 	// + Commands/Tickets/Modules/Server info) instead of the global nav. Empty
@@ -190,6 +193,8 @@ func pageTitle(page string) string {
 		return "Leveling"
 	case "gannounce":
 		return "Announce"
+	case "grecorder":
+		return "Recordings"
 	case "modules":
 		return "Modules"
 	case "settings":

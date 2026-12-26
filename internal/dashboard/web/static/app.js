@@ -2701,3 +2701,123 @@
       });
   }
 })();
+
+// ── Recordings tab (recorder builtin) ─────────────────────────────────────
+// Lists this server's voice archives with a download and a delete per row.
+// Every field goes in through textContent: titles and speaker names are user
+// data. Download is a plain navigation so the browser handles the attachment
+// and any range requests.
+(function () {
+  var recBody = byId("rec-body");
+  if (!recBody) return;
+
+  var recGuild = (byId("rec-guild") || {}).value || "";
+  var recWrap = byId("rec-wrap");
+  var recCount = byId("rec-count");
+  var recEmpty = byId("rec-empty");
+  var recError = byId("rec-error");
+
+  function pad2(n) { return n < 10 ? "0" + n : "" + n; }
+
+  function utcStamp(ts) {
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return ts || "";
+    return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate()) +
+      " " + pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes()) + ":" + pad2(d.getUTCSeconds());
+  }
+
+  function mb(bytes) {
+    var n = Number(bytes) || 0;
+    return n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : Math.max(1, Math.round(n / 1024)) + " KiB";
+  }
+
+  function span(a, b) {
+    var s = Math.round((new Date(b).getTime() - new Date(a).getTime()) / 1000);
+    if (!isFinite(s) || s < 0) return "";
+    var m = Math.floor(s / 60);
+    return m > 0 ? m + "m " + (s % 60) + "s" : s + "s";
+  }
+
+  function cell(text, cls) {
+    var td = document.createElement("td");
+    if (cls) td.className = cls;
+    td.textContent = text;
+    return td;
+  }
+
+  function row(rec) {
+    var tr = document.createElement("tr");
+
+    var nameTd = document.createElement("td");
+    nameTd.textContent = rec.title || rec.id || "";
+    var sub = document.createElement("div");
+    sub.className = "muted";
+    sub.textContent = rec.id || "";
+    nameTd.appendChild(sub);
+    if (rec.reason === "empty_channel") {
+      var tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = "auto-stopped";
+      nameTd.appendChild(tag);
+    }
+    tr.appendChild(nameTd);
+
+    tr.appendChild(cell(utcStamp(rec.started_at), "num"));
+    tr.appendChild(cell(span(rec.started_at, rec.ended_at), "num"));
+
+    var spTd = document.createElement("td");
+    spTd.className = "num";
+    var speakers = rec.speakers || [];
+    spTd.textContent = String(speakers.length);
+    if (speakers.length) {
+      var names = [];
+      for (var i = 0; i < speakers.length; i++) names.push(speakers[i].tag || speakers[i].user_id);
+      spTd.title = names.join(", ");
+    }
+    tr.appendChild(spTd);
+
+    tr.appendChild(cell(mb(rec.size_bytes), "num"));
+
+    var act = document.createElement("td");
+    var dl = document.createElement("a");
+    dl.href = "/api/guilds/" + encodeURIComponent(recGuild) + "/recorder/" +
+      encodeURIComponent(rec.id) + "/download";
+    dl.textContent = "Download";
+    act.appendChild(dl);
+
+    var del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn btn-danger";
+    del.textContent = "Remove";
+    del.style.marginLeft = "10px";
+    del.addEventListener("click", function () {
+      if (!window.confirm("Delete recording " + (rec.id || "") + "? This cannot be undone.")) return;
+      api("DELETE", "/api/guilds/" + encodeURIComponent(recGuild) + "/recorder/" + encodeURIComponent(rec.id))
+        .then(function () { tr.parentNode.removeChild(tr); })
+        .catch(function (e) {
+          if (recError) { recError.hidden = false; recError.textContent = "Delete failed: " + e.message; }
+        });
+    });
+    act.appendChild(del);
+    tr.appendChild(act);
+    return tr;
+  }
+
+  api("GET", "/api/guilds/" + encodeURIComponent(recGuild) + "/recorder")
+    .then(function (data) {
+      var recs = (data && data.recordings) || [];
+      if (!recs.length) {
+        if (recEmpty) recEmpty.hidden = false;
+        return;
+      }
+      recs.forEach(function (rec) { recBody.appendChild(row(rec)); });
+      if (recWrap) recWrap.hidden = false;
+      if (recCount) {
+        recCount.hidden = false;
+        recCount.textContent = recs.length + (recs.length === 1 ? " recording" : " recordings");
+      }
+    })
+    .catch(function (e) {
+      if (recError) { recError.hidden = false; recError.textContent = "Recordings unavailable: " + e.message; }
+    });
+})();
