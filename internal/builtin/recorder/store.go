@@ -49,8 +49,24 @@ type manifestTrack struct {
 // validateID first.
 type store struct {
 	dir string
-	// retention is how long a recording is kept before the sweep removes it.
+	// retention is the DEFAULT window, used when a recording's guild cannot be
+	// determined (corrupt or missing manifest) or when the caller supplies no
+	// resolver. Per-guild retention overrides it; see retentionFor.
 	retention time.Duration
+}
+
+// retentionResolver returns the retention window that applies to one guild. A
+// result of zero or less means "keep forever", never "delete everything".
+type retentionResolver func(guildID string) time.Duration
+
+// expired reports whether a recording that began at t has outlived window.
+// A non-positive window is "keep forever"; reading it as "expire now" would
+// delete every recording the moment an operator unticked a box.
+func expired(t time.Time, window time.Duration, now time.Time) bool {
+	if window <= 0 {
+		return false
+	}
+	return t.Before(now.UTC().Add(-window))
 }
 
 func newStore(dir string, retention time.Duration) *store {
@@ -189,13 +205,18 @@ func (s *store) delete(id string) error {
 	return nil
 }
 
-// sweep removes recordings older than the retention window. It is safe to run
-// on every startup and on a ticker: the age comes from the id (UTC timestamp),
-// so a file whose manifest is corrupt or missing still expires.
-func (s *store) sweep(now time.Time) (removed []string, err error) {
-	if s.retention <= 0 {
-		return nil, nil
-	}
+// sweep removes recordings whose guild-specific retention window has elapsed.
+// It is safe to run on every startup and on a ticker.
+//
+// Retention is per-guild (the dashboard sets it per server), but a background
+// sweep has no guild of its own. The guild is therefore read back out of each
+// archive's manifest; the default window applies only when that manifest is
+// unreadable. Stale working directories from interrupted recordings carry no
+// manifest, so they age out against the default window.
+//
+// Ages come from the manifest's StartedAt when present and the id timestamp
+// otherwise, so a file whose manifest is corrupt or missing still expires.
+func (s *store) sweep(now time.Time, resolve retentionResolver) (removed []string, err error) {
 	entries, rerr := os.ReadDir(s.dir)
 	if rerr != nil {
 		if os.IsNotExist(rerr) {
@@ -203,13 +224,22 @@ func (s *store) sweep(now time.Time) (removed []string, err error) {
 		}
 		return nil, rerr
 	}
-	cutoff := now.UTC().Add(-s.retention)
+
+	// defaultWindow is the fallback for anything whose guild cannot be resolved.
+	defaultWindow := s.retention
+	if resolve == nil {
+		resolve = func(string) time.Duration { return 0 }
+	}
+
 	for _, e := range entries {
 		name := e.Name()
+
 		if e.IsDir() {
-			// Stale working dir from an interrupted recording.
+			// Stale working directory from an interrupted recording. There is no
+			// manifest yet, so this necessarily ages out against the default.
 			if validateID(name) == nil {
-				if t, terr := idTime(name); terr == nil && t.Before(cutoff) {
+				t, terr := idTime(name)
+				if terr == nil && expired(t, defaultWindow, now) {
 					if err := os.RemoveAll(filepath.Join(s.dir, name)); err == nil {
 						removed = append(removed, name)
 					}
@@ -217,23 +247,49 @@ func (s *store) sweep(now time.Time) (removed []string, err error) {
 			}
 			continue
 		}
+
 		if !strings.HasSuffix(name, ".zip") {
 			continue
 		}
 		id := strings.TrimSuffix(name, ".zip")
-		t, terr := idTime(id)
-		if terr != nil {
-			// Unparseable name: fall back to mtime so it still ages out.
-			info, ierr := e.Info()
-			if ierr != nil {
-				continue
+
+		// Read the manifest first: it names the guild, and the guild decides
+		// the window. A read failure is not fatal, only a fallback to the
+		// default window.
+		window := defaultWindow
+		var anchor time.Time
+		if validateID(id) == nil {
+			if m, merr := s.readManifest(id); merr == nil {
+				// The manifest is authoritative: honour whatever the resolver
+				// says for that guild, including a non-positive window that
+				// means "keep forever".
+				window = resolve(m.GuildID)
+				if t, terr := idTime(id); terr == nil {
+					anchor = t
+				} else if !m.StartedAt.IsZero() {
+					anchor = m.StartedAt
+				}
 			}
-			t = info.ModTime()
 		}
-		if t.Before(cutoff) {
-			if err := os.Remove(filepath.Join(s.dir, name)); err == nil {
-				removed = append(removed, name)
+		if anchor.IsZero() {
+			if t, terr := idTime(id); terr == nil {
+				anchor = t
+			} else {
+				// Unparseable name: fall back to mtime so it still ages out.
+				if info, ierr := e.Info(); ierr == nil {
+					anchor = info.ModTime()
+				}
 			}
+		}
+		if anchor.IsZero() {
+			continue
+		}
+
+		if !expired(anchor, window, now) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(s.dir, name)); err == nil {
+			removed = append(removed, name)
 		}
 	}
 	return removed, nil

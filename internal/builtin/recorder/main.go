@@ -115,10 +115,19 @@ func (m *RecorderModule) sweepLoop() {
 	}
 }
 
+// sweepRetention resolves the retention window for one guild. It is passed to
+// the store so a single sweep can honour a different window per server: the
+// background sweeper has no guild of its own, but every archive names the guild
+// it came from, so the per-guild setting is read back out of the manifest.
+func (m *RecorderModule) sweepRetention(guildID string) time.Duration {
+	if guildID == "" {
+		return time.Duration(defaultRetentionDays) * 24 * time.Hour
+	}
+	return time.Duration(m.retentionDays(guildID)) * 24 * time.Hour
+}
+
 func (m *RecorderModule) sweep() {
-	days := m.retentionDays("")
-	m.store.retention = time.Duration(days) * 24 * time.Hour
-	removed, err := m.store.sweep(time.Now())
+	removed, err := m.store.sweep(time.Now(), m.sweepRetention)
 	if err != nil {
 		m.log.Error("recorder: retention sweep: %v", err)
 		return
