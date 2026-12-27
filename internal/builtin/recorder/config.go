@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,18 +41,30 @@ func validateGuildID(guildID string) error {
 	return nil
 }
 
-func (m *RecorderModule) loadSettings(guildID string) guildSettings {
+// loadSettings reads the guild's settings file.
+//
+// A missing file is NOT an error: it means nothing has been configured yet and
+// the defaults apply. A file that exists but cannot be parsed IS an error, and
+// the caller must not treat it as "everything is default": doing so silently
+// changed retention and, on the next save, overwrote whatever else the file
+// held.
+func (m *RecorderModule) loadSettings(guildID string) (guildSettings, error) {
 	var s guildSettings
 	path, err := m.settingsPath(guildID)
 	if err != nil {
-		return s
+		return s, err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return s
+		if errors.Is(err, os.ErrNotExist) {
+			return s, nil
+		}
+		return s, fmt.Errorf("read settings: %w", err)
 	}
-	_ = json.Unmarshal(data, &s)
-	return s
+	if err := json.Unmarshal(data, &s); err != nil {
+		return guildSettings{}, fmt.Errorf("parse settings %s: %w", path, err)
+	}
+	return s, nil
 }
 
 func (m *RecorderModule) guildSetting(guildID, key string) (string, bool) {
@@ -59,8 +72,18 @@ func (m *RecorderModule) guildSetting(guildID, key string) (string, bool) {
 		return "", false
 	}
 	settingsMu.Lock()
-	s := m.loadSettings(guildID)
+	s, err := m.loadSettings(guildID)
 	settingsMu.Unlock()
+
+	if err != nil {
+		// Report it once per read; the caller falls back to the defaults, but
+		// at least the corruption is visible in the log instead of silently
+		// becoming policy.
+		if m.log != nil {
+			m.log.Error("recorder: guild %s settings unusable, using defaults: %v", guildID, err)
+		}
+		return "", false
+	}
 
 	switch key {
 	case cfgKeyEnabled:
@@ -86,7 +109,13 @@ func (m *RecorderModule) setGuildSetting(guildID, key, value string) error {
 	settingsMu.Lock()
 	defer settingsMu.Unlock()
 
-	s := m.loadSettings(guildID)
+	s, err := m.loadSettings(guildID)
+	if err != nil {
+		// Refuse to write over a file we could not read: saving would replace
+		// every other stored setting with a default.
+		return fmt.Errorf("refusing to overwrite unreadable settings: %w", err)
+	}
+
 	switch key {
 	case cfgKeyEnabled:
 		b := value == "true"

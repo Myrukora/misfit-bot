@@ -14,6 +14,38 @@ import (
 
 var _ modules.RecorderAdmin = (*RecorderModule)(nil)
 
+// errRecordingNotFound is returned for a missing archive, a corrupt archive and
+// an archive owned by another guild. The three cases must be indistinguishable
+// to the caller: reporting them apart turns the endpoint into an id oracle.
+var errRecordingNotFound = errors.New("recording not found")
+
+// authorizeArchive proves that an archive exists AND belongs to guildID before
+// a single byte leaves the disk.
+//
+// This check must fail CLOSED. An earlier version only rejected a readable
+// manifest that named a different guild, which meant a missing, truncated or
+// guild-less manifest sailed straight through: any staff member who guessed a
+// recording id could download or delete another server's archive.
+func (m *RecorderModule) authorizeArchive(guildID, id string) (manifest, error) {
+	if m.store == nil {
+		return manifest{}, errRecordingNotFound
+	}
+	if err := validateGuildID(guildID); err != nil {
+		return manifest{}, fmt.Errorf("invalid request: %w", err)
+	}
+	mf, err := m.store.readManifest(id)
+	if err != nil {
+		if m.log != nil {
+			m.log.Warn("recorder: refusing archive %s for guild %s: manifest unreadable: %v", id, guildID, err)
+		}
+		return manifest{}, errRecordingNotFound
+	}
+	if mf.GuildID == "" || mf.GuildID != guildID {
+		return manifest{}, errRecordingNotFound
+	}
+	return mf, nil
+}
+
 // RecorderList returns this guild's recordings, newest first.
 func (m *RecorderModule) RecorderList(guildID string) []modules.RecordingInfo {
 	if m.store == nil || validateGuildID(guildID) != nil {
@@ -60,20 +92,15 @@ func (m *RecorderModule) RecorderList(guildID string) []modules.RecordingInfo {
 
 // RecorderOpen returns a seekable reader over the finished archive.
 func (m *RecorderModule) RecorderOpen(guildID, id string) (modules.ReadSeekCloser, int64, error) {
-	if m.store == nil || validateGuildID(guildID) != nil {
-		return nil, 0, errors.New("invalid request")
+	// Authorization (which validates the id) runs before the path is resolved.
+	if _, err := m.authorizeArchive(guildID, id); err != nil {
+		return nil, 0, err
 	}
-	// The id is validated inside idPath; it never reaches the filesystem before
-	// that check.
+	// The id is validated again inside idPath; it never reaches the filesystem
+	// before that check.
 	path, err := m.store.idPath(id)
 	if err != nil {
 		return nil, 0, err
-	}
-	// Ownership check: the manifest must name this guild. Without it, a staff
-	// member of guild A could download guild B's archive by guessing an id.
-	mf, merr := m.store.readManifest(id)
-	if merr == nil && mf.GuildID != "" && mf.GuildID != guildID {
-		return nil, 0, fmt.Errorf("recording not found")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -87,14 +114,12 @@ func (m *RecorderModule) RecorderOpen(guildID, id string) (modules.ReadSeekClose
 	return f, info.Size(), nil
 }
 
-// RecorderDelete removes one archive.
+// RecorderDelete removes one archive. An archive whose manifest cannot be read
+// is not deletable from the dashboard: there is no way to prove who owns it.
+// The retention sweep still ages those out.
 func (m *RecorderModule) RecorderDelete(guildID, id string) error {
-	if m.store == nil || validateGuildID(guildID) != nil {
-		return errors.New("invalid request")
-	}
-	mf, merr := m.store.readManifest(id)
-	if merr == nil && mf.GuildID != "" && mf.GuildID != guildID {
-		return fmt.Errorf("recording not found")
+	if _, err := m.authorizeArchive(guildID, id); err != nil {
+		return err
 	}
 	return m.store.delete(id)
 }

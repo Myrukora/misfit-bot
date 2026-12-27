@@ -104,7 +104,10 @@ func (m *RecorderModule) execute(ctx *commands.Context) error {
 			return ctx.ReplyText("You need to be staff to use this.")
 		}
 	}
-	if !m.enabled(guildID) {
+	// The enabled switch gates STARTING a recording, not cleaning one up.
+	// Refusing stop/leave here stranded an in-progress recording (and the bot
+	// in voice) the moment staff flipped the switch off.
+	if sub == "start" && !m.enabled(guildID) {
 		return ctx.ReplyText("Recording is disabled on this server.")
 	}
 
@@ -175,8 +178,19 @@ func (m *RecorderModule) cmdStart(ctx *commands.Context, guildID, userID string)
 func (m *RecorderModule) cmdStop(ctx *commands.Context, guildID, userID string) error {
 	mf, err := m.Stop(context.Background(), guildID, "command")
 	if err != nil {
+		// A non-empty manifest id means the session was found and finalized;
+		// the failure was in producing the artifact, NOT in capturing audio.
+		// Reporting "nothing was recorded" for a failed zip write sent the
+		// operator looking for a capture problem that did not exist.
 		if mf.ID != "" {
-			return ctx.ReplyText("Stopped, but nothing was recorded.")
+			if errors.Is(err, errNothingRecorded) {
+				return ctx.ReplyText("Stopped, but nothing was recorded: no audio was received.")
+			}
+			return ctx.ReplyText(fmt.Sprintf(
+				"Stopped, but the archive could not be written: %s (id %s). "+
+					"The captured tracks are still on the server for recovery.",
+				err, mf.ID,
+			))
 		}
 		return ctx.ReplyText(err.Error())
 	}
@@ -220,7 +234,9 @@ func (m *RecorderModule) cmdLeave(ctx *commands.Context, guildID string) error {
 
 // WebConfigSchema exposes the settings on the dashboard's generic panel.
 func (m *RecorderModule) WebConfigSchema() []modules.ConfigField {
-	retMin, retMax := 1.0, 365.0
+	// 0 is offered as "keep forever", matching store.expired's contract: a
+	// non-positive window never deletes.
+	retMin, retMax := 0.0, 365.0
 	graceMin, graceMax := 0.0, 900.0
 	return []modules.ConfigField{
 		{
@@ -234,7 +250,7 @@ func (m *RecorderModule) WebConfigSchema() []modules.ConfigField {
 		{
 			Key:         cfgKeyRetention,
 			Label:       "Retention (days)",
-			Help:        "Recordings older than this are deleted automatically. Default 30.",
+			Help:        "Recordings older than this are deleted automatically. Default 30. Set 0 to keep recordings forever.",
 			Type:        modules.FieldTypeNumber,
 			Min:         &retMin,
 			Max:         &retMax,
@@ -275,8 +291,8 @@ func (m *RecorderModule) WebSetConfig(guildID, key, value string) error {
 		return m.setGuildSetting(guildID, cfgKeyEnabled, strconv.FormatBool(b))
 	case cfgKeyRetention:
 		n, err := strconv.Atoi(strings.TrimSpace(value))
-		if err != nil || n < 1 || n > 365 {
-			return errors.New("retention must be between 1 and 365 days")
+		if err != nil || n < 0 || n > 365 {
+			return errors.New("retention must be between 0 and 365 days (0 = keep forever)")
 		}
 		return m.setGuildSetting(guildID, cfgKeyRetention, strconv.Itoa(n))
 	case cfgKeyAutostopNS:
@@ -293,7 +309,9 @@ func (m *RecorderModule) WebSetConfig(guildID, key, value string) error {
 
 func (m *RecorderModule) retentionDays(guildID string) int {
 	if v, ok := m.guildSetting(guildID, cfgKeyRetention); ok {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		// 0 is meaningful: it means "keep forever". Only an unparseable or
+		// negative value falls back to the default.
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			return n
 		}
 	}

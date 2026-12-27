@@ -65,28 +65,47 @@ func (c *capture) Close() {}
 
 // writeFrame routes one packet into its speaker's spool, opening it lazily on
 // the speaker's first packet.
+//
+// The session lock is only held for map/state work. Name resolution does REST
+// I/O and must happen OUTSIDE it: resolveTag could block on a Discord round
+// trip while every other speaker's packet waited on the same mutex.
 func (m *RecorderModule) writeFrame(sess *session, userID snowflake.ID, frame []byte, seq uint16, arrived time.Time) {
+	key := userID.String()
+
 	sess.mu.Lock()
 	if sess.stopped {
 		sess.mu.Unlock()
 		return
 	}
-	key := userID.String()
 	track, ok := sess.tracks[key]
+	sess.mu.Unlock()
+
 	if !ok {
+		// Resolve the display name before touching the lock again.
 		tag := m.resolveTag(sess.guildID, key)
 		file := "tracks/" + sanitizeFile(key) + ".opus"
-		w, err := newSpoolWriter(filepath.Join(sess.workDir, file))
-		if err != nil {
-			m.log.Error("recorder: cannot open spool for %s: %v", tag, err)
+
+		sess.mu.Lock()
+		if sess.stopped {
 			sess.mu.Unlock()
 			return
 		}
-		track = &speakerTrack{UserID: userID, Tag: tag, File: file, Spool: w}
-		track.Spool.t0 = arrived.Sub(sess.t0)
-		sess.tracks[key] = track
+		if track, ok = sess.tracks[key]; ok {
+			// Another packet opened it while we were resolving.
+			sess.mu.Unlock()
+		} else {
+			w, err := newSpoolWriter(filepath.Join(sess.workDir, file))
+			if err != nil {
+				sess.mu.Unlock()
+				m.log.Error("recorder: cannot open spool for %s: %v", tag, err)
+				return
+			}
+			track = &speakerTrack{UserID: userID, Tag: tag, File: file, Spool: w}
+			track.Spool.t0 = arrived.Sub(sess.t0)
+			sess.tracks[key] = track
+			sess.mu.Unlock()
+		}
 	}
-	sess.mu.Unlock()
 
 	if err := track.Spool.write(frame, seq, arrived); err != nil {
 		m.log.Error("recorder: spool write failed for %s: %v", track.Tag, err)

@@ -226,9 +226,12 @@ func (s *store) sweep(now time.Time, resolve retentionResolver) (removed []strin
 	}
 
 	// defaultWindow is the fallback for anything whose guild cannot be resolved.
+	// A nil resolver means "no per-guild knowledge": fall back to the default
+	// window rather than to zero. Returning zero here made every readable
+	// manifest non-expiring, silently turning a bounded sweep into keep-forever.
 	defaultWindow := s.retention
 	if resolve == nil {
-		resolve = func(string) time.Duration { return 0 }
+		resolve = func(string) time.Duration { return defaultWindow }
 	}
 
 	for _, e := range entries {
