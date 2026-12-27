@@ -11,6 +11,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/misfit/bot/commands"
+	"github.com/misfit/bot/embed"
 	"github.com/misfit/bot/modules"
 )
 
@@ -68,29 +69,29 @@ func (m *RecorderModule) execute(ctx *commands.Context) error {
 		return errors.New("recorder: nil context")
 	}
 	if len(ctx.Args) == 0 {
-		return ctx.ReplyText("Use /recorder start, stop, join or leave.")
+		return ctx.Respond(embed.Warning("⚠️ Usage", "`/recorder start` or `/recorder stop`."))
 	}
 	sub := strings.ToLower(ctx.Args[0])
 	guildID := ctx.GuildID
 	userID := ctx.Author.ID.String()
 
 	if guildID == "" {
-		return ctx.ReplyText("The recorder only works in a server.")
+		return ctx.Respond(embed.Error("❌ Error", "The recorder only works in a server."))
 	}
 	if m.ctx == nil {
-		return ctx.ReplyText("The recorder is not ready yet.")
+		return ctx.Respond(embed.Error("❌ Error", "Recorder is unavailable on this bot."))
 	}
 
 	if privilegedSub(sub) {
 		if !m.isStaff(userID) {
-			return ctx.ReplyText("You need to be staff to use this.")
+			return ctx.Respond(embed.Error("❌ Error", "Only staff can start or stop recording."))
 		}
 	}
 	// The enabled switch gates STARTING a recording, not cleaning one up.
 	// Refusing stop/leave here stranded an in-progress recording (and the bot
 	// in voice) the moment staff flipped the switch off.
 	if sub == "start" && !m.enabled(guildID) {
-		return ctx.ReplyText("Recording is disabled on this server.")
+		return ctx.Respond(embed.Error("❌ Error", "Recording is disabled on this server."))
 	}
 
 	switch sub {
@@ -99,7 +100,7 @@ func (m *RecorderModule) execute(ctx *commands.Context) error {
 	case "stop":
 		return m.cmdStop(ctx, guildID, userID)
 	}
-	return ctx.ReplyText("Use `/recorder start` or `/recorder stop`. To move the bot into a channel, use `/voice join`.")
+	return ctx.Respond(embed.Warning("⚠️ Usage", "`/recorder start` or `/recorder stop`."))
 }
 
 // isStaff matches the dispatcher's gate for privileged actions: the configured
@@ -138,19 +139,16 @@ func (m *RecorderModule) channelName(channelID string) string {
 func (m *RecorderModule) cmdStart(ctx *commands.Context, guildID, userID string) error {
 	channelID := m.memberVoiceChannel(guildID, userID)
 	if channelID == "" {
-		return ctx.ReplyText("Join a voice channel first, then run /recorder start.")
+		return ctx.Respond(embed.Warning("⚠️ Usage", "Join a voice channel first, then use `/recorder start`."))
 	}
 	name := m.channelName(channelID)
 
 	if _, err := m.Start(context.Background(), guildID, channelID, userID, name); err != nil {
-		return ctx.ReplyText(err.Error())
+		return ctx.Respond(embed.Error("❌ Error", "Could not start recording: "+err.Error()))
 	}
-	return ctx.ReplyText(fmt.Sprintf(
-		"Recording **%s**. One audio track per speaker. "+
-			"Stops automatically once the channel is empty for %s, or on /recorder stop. "+
-			"The archive arrives by DM.",
-		name, m.autostopGrace(guildID).Round(time.Second),
-	))
+	return ctx.Respond(embed.Success("🎙️ Recording", fmt.Sprintf(
+		"Recording **%s**.\nThe archive will be sent by DM.", name,
+	)))
 }
 
 func (m *RecorderModule) cmdStop(ctx *commands.Context, guildID, userID string) error {
@@ -162,26 +160,22 @@ func (m *RecorderModule) cmdStop(ctx *commands.Context, guildID, userID string) 
 		// operator looking for a capture problem that did not exist.
 		if mf.ID != "" {
 			if errors.Is(err, errNothingRecorded) {
-				return ctx.ReplyText("Stopped, but nothing was recorded: no audio was received.")
+				return ctx.Respond(embed.Warning("🎙️ Recording", "Stopped, but no audio was received."))
 			}
-			return ctx.ReplyText(fmt.Sprintf(
-				"Stopped, but the archive could not be written: %s (id %s). "+
-					"The captured tracks are still on the server for recovery.",
-				err, mf.ID,
-			))
+			return ctx.Respond(embed.Error("❌ Error", fmt.Sprintf(
+				"Stopped, but the archive could not be saved: %s (id %s).", err, mf.ID,
+			)))
 		}
-		return ctx.ReplyText(err.Error())
+		return ctx.Respond(embed.Error("❌ Error", "Could not stop recording: "+err.Error()))
 	}
 	size, _ := m.store.size(mf.ID)
-	return ctx.ReplyText(fmt.Sprintf(
-		"Saved **%s**: %d speaker(s), %s, %.1f MiB. Kept for %d days. "+
-			"The archive is on its way to %s by DM.",
+	return ctx.Respond(embed.Success("🎙️ Recording saved", fmt.Sprintf(
+		"Saved **%s**: %d speaker(s), %s, %.1f MiB.\nThe archive is on its way to <@%s> by DM.",
 		mf.ID, len(mf.Speakers),
 		mf.EndedAt.Sub(mf.StartedAt).Round(time.Second),
 		float64(size)/(1<<20),
-		m.retentionDays(guildID),
 		mf.StartedBy,
-	))
+	)))
 }
 
 // ── per-guild config ──────────────────────────────────────────────────────

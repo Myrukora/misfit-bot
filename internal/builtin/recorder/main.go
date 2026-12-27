@@ -16,6 +16,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/misfit/bot/commands"
 	corecfg "github.com/misfit/bot/config"
+	"github.com/misfit/bot/embed"
 	"github.com/misfit/bot/modules"
 )
 
@@ -419,7 +420,7 @@ func (m *RecorderModule) deliver(ctx context.Context, mf manifest) {
 	}
 
 	summary := fmt.Sprintf(
-		"**%s**\n%d speaker(s), %s, artifact %.1f MiB",
+		"**%s**\n%d speaker(s), %s, %.1f MiB",
 		mf.Title, len(mf.Speakers),
 		mf.EndedAt.Sub(mf.StartedAt).Round(time.Second), float64(info.Size())/(1<<20),
 	)
@@ -427,10 +428,10 @@ func (m *RecorderModule) deliver(ctx context.Context, mf manifest) {
 	const discordUploadLimit = 10 << 20 // 10 MiB, the non-boosted DM ceiling
 	if info.Size() > discordUploadLimit {
 		_, err = m.ctx.Rest.CreateMessage(dm.ID(), discord.MessageCreate{
-			Content: summary + "\n\n" + m.deliveryFallback(mf, fmt.Sprintf(
-				"The file is %.1f MiB, over Discord's 10 MiB upload limit, so it was not attached.",
+			Embeds: []discord.Embed{embed.Warning("🎙️ Recording", summary+"\n\n"+m.deliveryFallback(mf, fmt.Sprintf(
+				"The file is %.1f MiB, over the 10 MiB upload limit, so it was not attached.",
 				float64(info.Size())/(1<<20),
-			)),
+			)))},
 		})
 		if err != nil {
 			m.log.Error("recorder: DM fallback failed: %v", err)
@@ -439,15 +440,15 @@ func (m *RecorderModule) deliver(ctx context.Context, mf manifest) {
 	}
 
 	_, err = m.ctx.Rest.CreateMessage(dm.ID(), discord.MessageCreate{
-		Content: summary,
-		Files:   []*discord.File{{Name: mf.ID + ".zip", Reader: f}},
+		Embeds: []discord.Embed{embed.Success("🎙️ Recording saved", summary)},
+		Files:  []*discord.File{{Name: mf.ID + ".zip", Reader: f}},
 	})
 	if err != nil {
 		// Size is the usual reason an upload is refused even under the nominal
 		// cap; report it rather than failing silently.
 		m.log.Error("recorder: DM with attachment failed (%v); sending link only", err)
 		if _, ferr := m.ctx.Rest.CreateMessage(dm.ID(), discord.MessageCreate{
-			Content: m.deliveryFallback(mf, "The attachment could not be uploaded."),
+			Embeds: []discord.Embed{embed.Warning("🎙️ Recording", m.deliveryFallback(mf, "The attachment could not be uploaded."))},
 		}); ferr != nil {
 			m.log.Error("recorder: DM link fallback failed: %v", ferr)
 		}
