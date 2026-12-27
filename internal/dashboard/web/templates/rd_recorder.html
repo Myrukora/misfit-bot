@@ -1,0 +1,26 @@
+{{define "rd_recorder"}}{{template "rd_header" .}}
+        <section class="card">
+          <h2>Recordings</h2>
+          <p class="muted">Voice recordings of this server, one audio track per speaker. Retention and auto-stop live on the <a href="/g/{{.GuildID}}/modules">Modules</a> page.</p>
+
+          <p class="field-hint" id="rec-count" hidden></p>
+          <div class="mod-table-wrap" id="rec-wrap" hidden>
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Recording</th>
+                  <th class="num">Started (UTC)</th>
+                  <th class="num">Length</th>
+                  <th class="num">Speakers</th>
+                  <th class="num">Size</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="rec-body"></tbody>
+            </table>
+          </div>
+          <p id="rec-empty" class="note" hidden>No recordings yet.</p>
+          <p id="rec-error" class="note" hidden></p>
+          <input type="hidden" id="rec-guild" value="{{.Content.Guild}}">
+        </section>
+{{template "rd_footer" .}}{{end}}

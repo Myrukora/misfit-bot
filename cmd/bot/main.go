@@ -18,6 +18,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/disgoorg/disgo/voice"
 	"github.com/misfit/bot/commands"
 	"github.com/misfit/bot/config"
 	"github.com/misfit/bot/embed"
@@ -27,6 +28,7 @@ import (
 	"github.com/misfit/bot/internal/builtin/leveling"
 	"github.com/misfit/bot/internal/builtin/moderation"
 	"github.com/misfit/bot/internal/builtin/reactionroles"
+	"github.com/misfit/bot/internal/builtin/recorder"
 	"github.com/misfit/bot/internal/builtin/tickets"
 	"github.com/misfit/bot/internal/builtin/welcome"
 	"github.com/misfit/bot/internal/dashboard"
@@ -37,6 +39,7 @@ import (
 	"github.com/misfit/bot/permissions"
 	"github.com/misfit/bot/ratelimit"
 	"github.com/misfit/bot/updater"
+	"github.com/thomas-vilte/dave-go/session"
 
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/bot"
@@ -319,7 +322,14 @@ func run() bool {
 
 	Client, err = disgo.New(Cfg.Bot.Token,
 		bot.WithDefaultGateway(),
-		bot.WithVoiceManagerConfigOpts(),
+		bot.WithVoiceManagerConfigOpts(
+			// DAVE (Discord's E2EE voice protocol) is mandatory for voice
+			// channels, so a bot without a real session is refused the media
+			// path entirely. dave-go is a pure-Go implementation, so this adds
+			// no cgo dependency and CI needs no new build tooling. Without it
+			// the recorder receives nothing at all.
+			voice.WithDaveSessionCreateFunc(session.New),
+		),
 		bot.WithCacheConfigOpts(
 			// FlagChannels: the dashboard's per-guild pages enumerate channels
 			// from the cache (imagefilter log-channel picker, command-run
@@ -436,7 +446,7 @@ func run() bool {
 			}
 			return out
 		},
-	}, cleanup.New, tickets.New, imagefilter.New, welcome.New, moderation.New, reactionroles.New, leveling.New, announce.New); err != nil {
+	}, cleanup.New, tickets.New, imagefilter.New, welcome.New, moderation.New, reactionroles.New, leveling.New, announce.New, recorder.New); err != nil {
 		Log.Error("Failed to register builtin modules: %v", err)
 	}
 	registerSlashCommands()

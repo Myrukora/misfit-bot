@@ -13,6 +13,7 @@ var builtinNames = []string{
 	"reactionroles",
 	"leveling",
 	"announce",
+	"recorder",
 }
 
 // BuiltinNames returns a copy of the compiled-in module names in catalog order.

@@ -343,6 +343,8 @@ func (m *DashboardModule) baseData(us *userSession) renderData {
 		d.ShowLeveling = levelingOK
 		_, announceOK := m.announceAdmin()
 		d.ShowAnnounce = announceOK
+		_, recorderOK := m.recorderAdmin()
+		d.ShowRecorder = recorderOK
 	}
 	return d
 }

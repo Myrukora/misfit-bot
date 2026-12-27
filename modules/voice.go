@@ -59,16 +59,22 @@ func (m *VoiceManager) JoinVoice(guildID, channelID string) error {
 	}
 
 	m.mu.Lock()
-	if existing, ok := m.guilds[gID]; ok {
-		if existing.channelID == cID {
-			m.mu.Unlock()
-			return nil // already in this channel
-		}
-		// Leave old channel — release lock since leaveLocked must not hold it
+	existing, had := m.guilds[gID]
+	if had && existing.channelID == cID {
 		m.mu.Unlock()
+		return nil // already in this channel
+	}
+	if had {
+		// Remove the entry BEFORE tearing the old connection down. leaveLocked
+		// closes the conn and removes it from disgo's manager, but it does not
+		// touch this map; leaving the stale entry behind made the double-check
+		// below see "someone else connected" and abort every channel switch.
+		delete(m.guilds, gID)
+	}
+	m.mu.Unlock()
+
+	if had {
 		_ = m.leaveLocked(gID, existing)
-	} else {
-		m.mu.Unlock()
 	}
 
 	// Create a new voice connection (no lock held — Open may block)
@@ -123,8 +129,9 @@ func (m *VoiceManager) leaveLocked(gID snowflake.ID, gv *guildVoice) error {
 	if gv.cancel != nil {
 		gv.cancel()
 	}
+	// conn.Close cancels the media goroutines and removes the conn from disgo's
+	// manager (it calls its own removeConnFunc), so RemoveConn is unnecessary.
 	gv.conn.Close(context.Background())
-	m.vm.RemoveConn(gID)
 	m.log.Info("Left voice channel in guild %s", gID.String())
 	return nil
 }
@@ -281,6 +288,25 @@ func (m *VoiceManager) SetDeafen(guildID string, deafen bool) error {
 		return fmt.Errorf("invalid guild ID: %w", err)
 	}
 	return fmt.Errorf("SetDeafen is not implemented — self-deafen requires a gateway voice state update")
+}
+
+// Conn returns the live voice connection for a guild.
+//
+// The recorder needs the raw disgo Conn to install an OpusFrameReceiver; the
+// rest of this type wraps playback and does not expose it. ok is false when the
+// bot is not currently connected to that guild.
+func (m *VoiceManager) Conn(guildID string) (voice.Conn, bool) {
+	gID, err := snowflake.Parse(guildID)
+	if err != nil {
+		return nil, false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	gv, ok := m.guilds[gID]
+	if !ok || gv == nil || gv.conn == nil {
+		return nil, false
+	}
+	return gv.conn, true
 }
 
 // IsConnected returns true if the bot is connected to a voice channel in the guild.

@@ -2700,4 +2700,136 @@
         }
       });
   }
+  /* ---------- Recordings tab (/g/<id>/recorder) ---------- */
+  // Lists this server's voice archives with a download and a delete per row.
+  // Every field goes in through textContent: titles and speaker names are user
+  // data. Download is a plain navigation so the browser handles the attachment
+  // and any range requests.
+  var recBody = byId("rec-body");
+  if (recBody) {
+    var recGuild = (byId("rec-guild") || {}).value || "";
+    var recWrap = byId("rec-wrap");
+    var recCount = byId("rec-count");
+    var recEmpty = byId("rec-empty");
+    var recError = byId("rec-error");
+
+    var recPad = function (n) { return n < 10 ? "0" + n : "" + n; };
+
+    // UTC like the other admin tables, not the viewer's clock.
+    var recStamp = function (ts) {
+      var d = new Date(ts);
+      if (isNaN(d.getTime())) return ts || "";
+      return d.getUTCFullYear() + "-" + recPad(d.getUTCMonth() + 1) + "-" + recPad(d.getUTCDate()) +
+        " " + recPad(d.getUTCHours()) + ":" + recPad(d.getUTCMinutes()) + ":" + recPad(d.getUTCSeconds());
+    };
+
+    var recMB = function (bytes) {
+      var n = Number(bytes) || 0;
+      return n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : Math.max(1, Math.round(n / 1024)) + " KiB";
+    };
+
+    var recSpan = function (a, b) {
+      var s = Math.round((new Date(b).getTime() - new Date(a).getTime()) / 1000);
+      if (!isFinite(s) || s < 0) return "";
+      var m = Math.floor(s / 60);
+      return m > 0 ? m + "m " + (s % 60) + "s" : s + "s";
+    };
+
+    var recCell = function (text, cls) {
+      var td = document.createElement("td");
+      if (cls) td.className = cls;
+      td.textContent = text;
+      return td;
+    };
+
+    var recRow = function (rec) {
+      var tr = document.createElement("tr");
+
+      var nameTd = document.createElement("td");
+      nameTd.textContent = rec.title || rec.id || "";
+      var sub = document.createElement("div");
+      sub.className = "muted";
+      sub.textContent = rec.id || "";
+      nameTd.appendChild(sub);
+      if (rec.reason === "empty_channel") {
+        var tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "auto-stopped";
+        nameTd.appendChild(tag);
+      }
+      tr.appendChild(nameTd);
+
+      tr.appendChild(recCell(recStamp(rec.started_at), "num"));
+      tr.appendChild(recCell(recSpan(rec.started_at, rec.ended_at), "num"));
+
+      var spTd = document.createElement("td");
+      spTd.className = "num";
+      var speakers = rec.speakers || [];
+      spTd.textContent = String(speakers.length);
+      if (speakers.length) {
+        var names = [];
+        for (var i = 0; i < speakers.length; i++) names.push(speakers[i].tag || speakers[i].user_id);
+        spTd.title = names.join(", ");
+      }
+      tr.appendChild(spTd);
+
+      tr.appendChild(recCell(recMB(rec.size_bytes), "num"));
+
+      var act = document.createElement("td");
+      var dl = document.createElement("a");
+      dl.href = "/api/guilds/" + encodeURIComponent(recGuild) + "/recorder/" +
+        encodeURIComponent(rec.id) + "/download";
+      dl.textContent = "Download";
+      act.appendChild(dl);
+
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn btn-danger";
+      del.textContent = "Remove";
+      del.style.marginLeft = "10px";
+      del.addEventListener("click", function () {
+        if (!window.confirm("Delete recording " + (rec.id || "") + "? This cannot be undone.")) return;
+        api("DELETE", "/api/guilds/" + encodeURIComponent(recGuild) + "/recorder/" + encodeURIComponent(rec.id))
+          .then(function () {
+            tr.parentNode.removeChild(tr);
+            // Collapse the table again when the last row goes, so an emptied
+            // tab looks empty instead of showing a header over nothing.
+            var left = recBody.querySelectorAll("tr").length;
+            if (recCount) {
+              recCount.textContent = left + (left === 1 ? " recording" : " recordings");
+              recCount.hidden = left === 0;
+            }
+            if (recWrap && left === 0) recWrap.hidden = true;
+            if (recEmpty && left === 0) {
+              recEmpty.hidden = false;
+              recEmpty.textContent = "No recordings yet.";
+            }
+          })
+          .catch(function (e) {
+            if (recError) { recError.hidden = false; recError.textContent = "Delete failed: " + e.message; }
+          });
+      });
+      act.appendChild(del);
+      tr.appendChild(act);
+      return tr;
+    };
+
+    api("GET", "/api/guilds/" + encodeURIComponent(recGuild) + "/recorder")
+      .then(function (data) {
+        var recs = (data && data.recordings) || [];
+        if (!recs.length) {
+          if (recEmpty) recEmpty.hidden = false;
+          return;
+        }
+        recs.forEach(function (rec) { recBody.appendChild(recRow(rec)); });
+        if (recWrap) recWrap.hidden = false;
+        if (recCount) {
+          recCount.hidden = false;
+          recCount.textContent = recs.length + (recs.length === 1 ? " recording" : " recordings");
+        }
+      })
+      .catch(function (e) {
+        if (recError) { recError.hidden = false; recError.textContent = "Recordings unavailable: " + e.message; }
+      });
+  }
 })();
