@@ -353,6 +353,14 @@ func run() bool {
 			// no cgo dependency and CI needs no new build tooling. Without it
 			// the recorder receives nothing at all.
 			voice.WithDaveSessionCreateFunc(session.New),
+			// disgo's voice stack takes *slog.Logger and defaults to
+			// slog.Default(), which writes to stderr — outside the bot's JSON
+			// log and invisible to journald scraping. A failed voice connect
+			// produced no log entry anywhere. Route it through the bot's
+			// logger so "error opening voice gateway", "failed to open
+			// voiceudp conn" and the DAVE failures are actually recorded.
+			voice.WithLogger(Log.Slog()),
+			voice.WithDaveSessionLogger(Log.Slog()),
 		),
 		bot.WithCacheConfigOpts(
 			// FlagChannels: the dashboard's per-guild pages enumerate channels

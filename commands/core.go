@@ -341,7 +341,15 @@ func init() {
 					)
 				}
 				if err := vc.VoiceJoin(ctx.GuildID, channelID); err != nil {
-					return ctx.ReplyText("Could not join: " + err.Error())
+					// "context deadline exceeded" alone is unactionable, and the
+					// most common cause is a permissions problem rather than a
+					// network one, so name the checks that actually resolve it.
+					return ctx.ReplyText(
+						"Could not join: " + err.Error() + "\n" +
+							"I need **Connect** and **View Channel** on that channel. " +
+							"If I already appear in it, the voice handshake (UDP/DAVE) is being " +
+							"blocked — check the bot's log for the failing stage.",
+					)
 				}
 				name := channelID
 				if ch := ctx.Bot.GetCachedChannel(channelID); ch != nil && ch.Name() != "" {

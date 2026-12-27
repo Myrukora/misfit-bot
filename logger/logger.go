@@ -134,3 +134,14 @@ func (l *Logger) Close() {
 		l.file.Close()
 	}
 }
+
+// Slog returns the underlying slog.Logger, which writes to the same rotating
+// file and stdout as the rest of the bot's log.
+//
+// This exists so third-party subsystems that take a *slog.Logger (disgo's voice
+// manager, gateway and DAVE session) log somewhere visible. They default to
+// slog.Default(), which writes to stderr outside the bot's JSON log — the voice
+// connect was failing with no trace in logs/ at all because of exactly that.
+func (l *Logger) Slog() *slog.Logger {
+	return l.slog
+}

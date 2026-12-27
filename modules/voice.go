@@ -79,9 +79,24 @@ func (m *VoiceManager) JoinVoice(guildID, channelID string) error {
 
 	// Create a new voice connection (no lock held — Open may block)
 	conn := m.vm.CreateConn(gID)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Opening a voice connection is a three-leg handshake, not one connect:
+	// the voice websocket must open, then UDP IP discovery must round-trip
+	// against Discord's voice server, then SELECT_PROTOCOL must be answered
+	// with SESSION_DESCRIPTION. disgo budgets 5s for the gateway leg and 5s
+	// for the UDP leg, so a 10s outer deadline left no margin: a slow-but-
+	// healthy handshake (especially a DAVE MLS epoch join) exceeded it and
+	// surfaced as a bare "context deadline exceeded" even though the bot had
+	// already appeared in the channel. 30s lets both internal legs time out
+	// on their own and report a precise reason instead of a blanket one.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := conn.Open(ctx, cID, false, false); err != nil {
+		// Tear down the half-open conn: Open's failure paths leave the UDP
+		// socket and voice websocket allocated, and a failed join must not
+		// leak them (the bot also stays visible in the channel briefly).
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		conn.Close(closeCtx)
+		closeCancel()
 		return fmt.Errorf("voice connect failed: %w", err)
 	}
 
