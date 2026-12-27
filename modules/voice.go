@@ -77,6 +77,22 @@ func (m *VoiceManager) JoinVoice(guildID, channelID string) error {
 		_ = m.leaveLocked(gID, existing)
 	}
 
+	// Clear a ghosted voice state before asking to join.
+	//
+	// Discord only answers a voice-state update when it CHANGES something. If it
+	// believes the bot is already in this channel — which happens whenever a
+	// previous connect died mid-handshake, because the bot had already been
+	// moved into the channel and nothing moved it back out — then an identical
+	// join is a no-op: no VOICE_STATE_UPDATE and no VOICE_SERVER_UPDATE ever
+	// arrive, and Open simply waits out its deadline. That is a permanent trap:
+	// the first failed join poisons every later attempt, which is exactly what
+	// was observed (op4 sent, 30s of silence, then the leave answered in 0.5s).
+	//
+	// disgo fixes this upstream by leaving first (PR #701, still unreleased as
+	// of v0.21.0). Do the same here: a leave is always answered, and it costs
+	// one round trip only when a stale state actually exists.
+	m.clearStaleVoiceState(gID)
+
 	// Create a new voice connection (no lock held — Open may block)
 	conn := m.vm.CreateConn(gID)
 	// Opening a voice connection is a three-leg handshake, not one connect:
@@ -140,6 +156,37 @@ func (m *VoiceManager) LeaveVoice(guildID string) error {
 	return m.leaveLocked(gID, gv)
 }
 
+// voiceStateSettle is how long to wait after sending a bare leave before
+// creating the new conn. Discord delivers the leave's VOICE_STATE_UPDATE within
+// a round trip, and that event must arrive while no conn is registered: disgo
+// v0.19.6 has no guard against a stale leave (fixed upstream by PR #698), so a
+// leave landing on a conn that is still joining would tear it down and hang
+// Open. A variable so tests do not pay it.
+var voiceStateSettle = 400 * time.Millisecond
+
+// clearStaleVoiceState sends a bare voice-state update (channel = nil) so any
+// state Discord still holds for the bot is released before we ask to join.
+//
+// Discord only emits VOICE_STATE_UPDATE/VOICE_SERVER_UPDATE when the update
+// CHANGES something. A connect that died mid-handshake leaves the bot moved
+// into the channel while disgo keeps no conn, so Discord believes the bot is
+// already there and an identical join is a no-op: no events arrive, and Open
+// waits out its whole deadline. Because the failed state persists, one bad join
+// then breaks every later attempt — op4 sent, silence, timeout, leave answered
+// immediately.
+//
+// The throwaway conn is created and closed synchronously so the leave goes out
+// through disgo's own path, and the settle wait guarantees the resulting event
+// arrives while the manager holds no conn for this guild.
+func (m *VoiceManager) clearStaleVoiceState(gID snowflake.ID) {
+	conn := m.vm.CreateConn(gID)
+	closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	conn.Close(closeCtx)
+	cancel()
+	time.Sleep(voiceStateSettle)
+}
+
+// leaveLocked tears down a guildVoice and removes it from disgo's manager.
 func (m *VoiceManager) leaveLocked(gID snowflake.ID, gv *guildVoice) error {
 	if gv.cancel != nil {
 		gv.cancel()

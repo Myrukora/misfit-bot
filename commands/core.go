@@ -341,14 +341,10 @@ func init() {
 					)
 				}
 				if err := vc.VoiceJoin(ctx.GuildID, channelID); err != nil {
-					// "context deadline exceeded" alone is unactionable, and the
-					// most common cause is a permissions problem rather than a
-					// network one, so name the checks that actually resolve it.
 					return ctx.ReplyText(
 						"Could not join: " + err.Error() + "\n" +
-							"I need **Connect** and **View Channel** on that channel. " +
-							"If I already appear in it, the voice handshake (UDP/DAVE) is being " +
-							"blocked — check the bot's log for the failing stage.",
+							"Discord never answered the voice handshake. Run it again and I'll clear any stale connection first. " +
+							"If it still fails, check that I have Connect and View Channel there.",
 					)
 				}
 				name := channelID
