@@ -32,9 +32,10 @@ const (
 // OwnerOnly command (elevated does NOT bypass OwnerOnly there, and here it is
 // explicit).
 //
-// join/leave are deliberately ungated. The voice connection is shared with
-// music playback, so anybody allowed to use those features must be able to move
-// the bot between channels.
+// Moving the bot between channels is NOT this module's job: that lives in the
+// core /voice command, which is ungated because the voice connection is shared
+// with music playback and summoning a bot is not a privileged act. The recorder
+// only owns the actions that create an archive, and those stay gated.
 func (m *RecorderModule) SlashCommands() []commands.SlashCommand {
 	return []commands.SlashCommand{
 		{
@@ -50,25 +51,6 @@ func (m *RecorderModule) SlashCommands() []commands.SlashCommand {
 				discord.ApplicationCommandOptionSubCommand{
 					Name:        "stop",
 					Description: "Stop recording and receive the archive by DM.",
-				},
-				discord.ApplicationCommandOptionSubCommand{
-					Name:        "join",
-					Description: "Move the bot into a voice channel.",
-					Options: []discord.ApplicationCommandOption{
-						discord.ApplicationCommandOptionChannel{
-							Name:        "channel",
-							Description: "Channel to join, defaults to yours.",
-							Required:    false,
-							ChannelTypes: []discord.ChannelType{
-								discord.ChannelTypeGuildVoice,
-								discord.ChannelTypeGuildStageVoice,
-							},
-						},
-					},
-				},
-				discord.ApplicationCommandOptionSubCommand{
-					Name:        "leave",
-					Description: "Disconnect the bot from voice.",
 				},
 			},
 		},
@@ -116,12 +98,8 @@ func (m *RecorderModule) execute(ctx *commands.Context) error {
 		return m.cmdStart(ctx, guildID, userID)
 	case "stop":
 		return m.cmdStop(ctx, guildID, userID)
-	case "join":
-		return m.cmdJoin(ctx, guildID)
-	case "leave":
-		return m.cmdLeave(ctx, guildID)
 	}
-	return ctx.ReplyText("Unknown subcommand.")
+	return ctx.ReplyText("Use `/recorder start` or `/recorder stop`. To move the bot into a channel, use `/voice join`.")
 }
 
 // isStaff matches the dispatcher's gate for privileged actions: the configured
@@ -204,30 +182,6 @@ func (m *RecorderModule) cmdStop(ctx *commands.Context, guildID, userID string) 
 		m.retentionDays(guildID),
 		mf.StartedBy,
 	))
-}
-
-func (m *RecorderModule) cmdJoin(ctx *commands.Context, guildID string) error {
-	channelID := ""
-	if len(ctx.Args) > 1 {
-		channelID = ctx.Args[1]
-	}
-	if channelID == "" {
-		channelID = m.memberVoiceChannel(guildID, ctx.Author.ID.String())
-	}
-	if channelID == "" {
-		return ctx.ReplyText("Give a channel, or join one first.")
-	}
-	if err := m.Join(guildID, channelID); err != nil {
-		return ctx.ReplyText(err.Error())
-	}
-	return ctx.ReplyText("Joined " + m.channelName(channelID) + ".")
-}
-
-func (m *RecorderModule) cmdLeave(ctx *commands.Context, guildID string) error {
-	if err := m.Leave(guildID); err != nil {
-		return ctx.ReplyText(err.Error())
-	}
-	return ctx.ReplyText("Left the voice channel.")
 }
 
 // ── per-guild config ──────────────────────────────────────────────────────

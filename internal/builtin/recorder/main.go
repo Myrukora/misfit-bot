@@ -152,31 +152,6 @@ func (m *RecorderModule) sweep() {
 
 // ── voice connection ──────────────────────────────────────────────────────
 
-// Join connects the bot to a voice channel without recording. It is a plain
-// command on purpose: the connection is shared with music playback, so any
-// staff member who can use the music commands must be able to move the bot.
-func (m *RecorderModule) Join(guildID, channelID string) error {
-	if m.ctx == nil || m.ctx.VoiceManager == nil {
-		return errors.New("voice is unavailable")
-	}
-	return m.ctx.VoiceManager.JoinVoice(guildID, channelID)
-}
-
-// Leave disconnects. It refuses while a recording is in progress so a stray
-// /recorder leave cannot silently discard a meeting.
-func (m *RecorderModule) Leave(guildID string) error {
-	m.mu.Lock()
-	sess, recording := m.sessions[guildID]
-	m.mu.Unlock()
-	if recording && sess != nil {
-		return errors.New("a recording is in progress; stop it first")
-	}
-	if m.ctx == nil || m.ctx.VoiceManager == nil {
-		return errors.New("voice is unavailable")
-	}
-	return m.ctx.VoiceManager.LeaveVoice(guildID)
-}
-
 // Start joins the channel and begins capturing one track per speaker.
 func (m *RecorderModule) Start(ctx context.Context, guildID, channelID, startedBy, channelName string) (*session, error) {
 	if m.ctx == nil || m.ctx.VoiceManager == nil {

@@ -277,6 +277,97 @@ func init() {
 			return ctx.Respond(e)
 		},
 	})
+
+	// /voice is the ONE place the bot is moved between channels. Summoning is
+	// not a privileged act — anybody who can move a music bot must be able to
+	// move this one — so the command is ungated. Recording is separate and
+	// stays gated: /recorder start is the action that deserves trust, not the
+	// act of bringing the bot into a channel.
+	RegisterCoreSlash(SlashCommand{
+		Name:        "voice",
+		Description: "Bring the bot into your voice channel, or send it away.",
+		Usage:       "voice [join [channel] | leave]",
+		Category:    "voice",
+		Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionSubCommand{
+				Name:        "join",
+				Description: "Move the bot into a voice channel (defaults to yours).",
+				Options: []discord.ApplicationCommandOption{
+					discord.ApplicationCommandOptionChannel{
+						Name:         "channel",
+						Description:  "Channel to join, defaults to the one you are in.",
+						Required:     false,
+						ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildVoice, discord.ChannelTypeGuildStageVoice},
+					},
+				},
+			},
+			discord.ApplicationCommandOptionSubCommand{
+				Name:        "leave",
+				Description: "Disconnect the bot from voice.",
+			},
+		},
+		Execute: func(ctx *Context) error {
+			if ctx.GuildID == "" {
+				return ctx.ReplyText("The bot can only join a voice channel in a server.")
+			}
+			vc, ok := VoiceOf(ctx.Bot)
+			if !ok {
+				return ctx.ReplyText("Voice is unavailable on this bot.")
+			}
+
+			sub := "join"
+			if len(ctx.Args) > 0 {
+				sub = strings.ToLower(ctx.Args[0])
+			}
+			switch sub {
+			case "leave":
+				if err := vc.VoiceLeave(ctx.GuildID); err != nil {
+					return ctx.ReplyText("Could not leave voice: " + err.Error())
+				}
+				return ctx.ReplyText("Left the voice channel.")
+
+			case "join":
+				channelID := ""
+				if len(ctx.Args) > 1 {
+					channelID = ctx.Args[1]
+				}
+				if channelID == "" {
+					channelID = memberVoiceChannel(ctx, ctx.GuildID, ctx.Author.ID.String())
+				}
+				if channelID == "" {
+					return ctx.ReplyText(
+						"I can't tell which voice channel you're in. Pass one explicitly: " +
+							"`/voice join channel:<channel>`.",
+					)
+				}
+				if err := vc.VoiceJoin(ctx.GuildID, channelID); err != nil {
+					return ctx.ReplyText("Could not join: " + err.Error())
+				}
+				name := channelID
+				if ch := ctx.Bot.GetCachedChannel(channelID); ch != nil && ch.Name() != "" {
+					name = ch.Name()
+				}
+				return ctx.ReplyText("Joined **" + name + "**.")
+
+			default:
+				return ctx.ReplyText("Use `/voice join` or `/voice leave`.")
+			}
+		},
+	})
+}
+
+// memberVoiceChannel resolves the caller's current voice channel, or "" when it
+// cannot be determined.
+//
+// This depends on the bot caching voice states (cache.FlagVoiceStates in
+// cmd/bot): with that flag missing the cache is permanently empty, this always
+// returns "", and "/voice join" with no argument can never work.
+func memberVoiceChannel(ctx *Context, guildID, userID string) string {
+	vc, ok := VoiceOf(ctx.Bot)
+	if !ok {
+		return ""
+	}
+	return vc.VoiceChannelOf(guildID, userID)
 }
 
 func strOpt(name, desc string, required bool) discord.ApplicationCommandOptionString {

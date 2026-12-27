@@ -156,3 +156,28 @@ var CoreSlashCommands []SlashCommand
 func RegisterCoreSlash(cmd SlashCommand) {
 	CoreSlashCommands = append(CoreSlashCommands, cmd)
 }
+
+// VoiceConnector is the optional voice surface a command needs to move the bot
+// between channels. It is a separate interface rather than more methods on
+// Interface so that fakes and MCP virtual contexts do not have to grow a voice
+// implementation they will never use: callers type-assert and degrade with a
+// clear message when the capability is absent.
+type VoiceConnector interface {
+	// VoiceJoin moves the bot into channelID, leaving any other channel first.
+	VoiceJoin(guildID, channelID string) error
+	// VoiceLeave disconnects the bot from the guild's voice channel.
+	VoiceLeave(guildID string) error
+	// VoiceConnected reports whether the bot is currently connected.
+	VoiceConnected(guildID string) bool
+	// VoiceChannelOf returns the channel a user is currently in, or "" when the
+	// voice-state cache does not know. This is what lets "/voice join" with no
+	// argument mean "bring it to me".
+	VoiceChannelOf(guildID, userID string) string
+}
+
+// VoiceOf returns the bot's voice capability, or false when the running
+// implementation has none (tests, MCP virtual contexts).
+func VoiceOf(bot Interface) (VoiceConnector, bool) {
+	vc, ok := bot.(VoiceConnector)
+	return vc, ok && vc != nil
+}

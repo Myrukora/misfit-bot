@@ -129,7 +129,7 @@ func TestSlashCommandTreeShape(t *testing.T) {
 		t.Fatal("command has no Execute handler")
 	}
 	if cmd.OwnerOnly || cmd.SuperOwnerOnly {
-		t.Fatal("the tree must not be globally gated: join/leave are for everyone")
+		t.Fatal("the tree must not be globally gated: the dispatcher gates start/stop per subcommand")
 	}
 
 	checkOptions(t, cmd.Name, cmd.Options)
@@ -140,9 +140,16 @@ func TestSlashCommandTreeShape(t *testing.T) {
 			found[sub.Name] = true
 		}
 	}
-	for _, want := range []string{"start", "stop", "join", "leave"} {
+	// Only the two archive-creating actions live here. Moving the bot between
+	// channels is the core /voice command's job.
+	for _, want := range []string{"start", "stop"} {
 		if !found[want] {
 			t.Errorf("missing subcommand %q", want)
+		}
+	}
+	for _, gone := range []string{"join", "leave"} {
+		if found[gone] {
+			t.Errorf("subcommand %q should have moved to the core /voice command", gone)
 		}
 	}
 

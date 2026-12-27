@@ -314,6 +314,30 @@ func isDisallowedIntentClose(err error) bool {
 	return errors.As(err, &closeErr) && closeErr.Code == 4014
 }
 
+// requiredCacheFlags is the set of disgo caches this bot depends on. It is a
+// function rather than an inline literal so a test can assert that the flags
+// each feature needs are actually present: dropping one is silent at compile
+// time and only surfaces as a feature that quietly sees no data.
+func requiredCacheFlags() []cache.Flags {
+	return []cache.Flags{
+		// Guilds: owner/permission checks and the dashboard's guild list.
+		cache.FlagGuilds,
+		// Members: role checks, moderation targets, welcome messages.
+		cache.FlagMembers,
+		// Roles: reaction roles, permission calculation.
+		cache.FlagRoles,
+		// Channels: dashboard channel pickers, command channel targets.
+		cache.FlagChannels,
+		// Emojis: the reaction-roles picker's emoji list.
+		cache.FlagEmojis,
+		// VoiceStates: who is in which voice channel. The core /voice join command
+		// resolves the caller's channel from this, and the recorder's auto-stop
+		// counts the humans left in the room. With this flag missing both see an
+		// empty guild, so /voice join always asks for an explicit channel.
+		cache.FlagVoiceStates,
+	}
+}
+
 func run() bool {
 	var err error
 	ba = &botAdapter{}
@@ -335,7 +359,11 @@ func run() bool {
 			// from the cache (imagefilter log-channel picker, command-run
 			// channel targets). Without it ChannelsForGuild is always empty.
 			// FlagEmojis: the reaction-roles picker lists server emojis.
-			cache.WithCaches(cache.FlagGuilds, cache.FlagMembers, cache.FlagRoles, cache.FlagChannels, cache.FlagEmojis),
+			// FlagVoiceStates: /voice join with no channel argument resolves the
+			// caller's current channel from this cache, and the recorder's
+			// auto-stop counts who is still in the room. Without it both see an
+			// empty guild and /voice can never find the caller.
+			cache.WithCaches(requiredCacheFlags()...),
 		),
 		bot.WithGatewayConfigOpts(
 			gateway.WithIntents(gatewayIntents(Cfg)),
@@ -953,6 +981,52 @@ type botAdapter struct {
 func (b *botAdapter) IsOwner(userID string) bool {
 	return PermMgr.IsOwner(userID)
 }
+
+// VoiceJoin moves the bot into a voice channel (commands.VoiceConnector).
+func (b *botAdapter) VoiceJoin(guildID, channelID string) error {
+	if b.voiceMgr == nil {
+		return errors.New("voice is unavailable")
+	}
+	return b.voiceMgr.JoinVoice(guildID, channelID)
+}
+
+// VoiceLeave disconnects the bot from voice (commands.VoiceConnector).
+func (b *botAdapter) VoiceLeave(guildID string) error {
+	if b.voiceMgr == nil {
+		return errors.New("voice is unavailable")
+	}
+	return b.voiceMgr.LeaveVoice(guildID)
+}
+
+// VoiceConnected reports whether the bot is in voice (commands.VoiceConnector).
+func (b *botAdapter) VoiceConnected(guildID string) bool {
+	return b.voiceMgr != nil && b.voiceMgr.IsConnected(guildID)
+}
+
+// VoiceChannelOf resolves a member's current voice channel from the voice-state
+// cache (commands.VoiceConnector). "" when they are not in one, or when the
+// cache is empty.
+func (b *botAdapter) VoiceChannelOf(guildID, userID string) string {
+	if Client == nil || Client.Caches == nil {
+		return ""
+	}
+	gid, err := snowflake.Parse(guildID)
+	if err != nil {
+		return ""
+	}
+	for vs := range Client.Caches.VoiceStates(gid) {
+		if vs.UserID.String() != userID {
+			continue
+		}
+		if vs.ChannelID == nil {
+			continue
+		}
+		return vs.ChannelID.String()
+	}
+	return ""
+}
+
+var _ commands.VoiceConnector = (*botAdapter)(nil)
 
 // MemberIntentEnabled reports whether the live gateway connection has the
 // Server Members intent (see commands.Interface). False ⇒ gated mode.
