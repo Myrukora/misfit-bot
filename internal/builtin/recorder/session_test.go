@@ -1,6 +1,7 @@
 package recorder
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,19 +21,22 @@ func TestSpoolWriterFraming(t *testing.T) {
 		t.Fatalf("newSpoolWriter: %v", err)
 	}
 	start := time.Now()
-	frames := [][]byte{[]byte("AAAA"), []byte("BBBBBBBB"), []byte("CC")}
+	// Real Opus packets: the spool refuses anything that fails framing
+	// validation, so arbitrary bytes would be dropped and this test would be
+	// measuring nothing.
+	frames := [][]byte{testOpusFrame(4), testOpusFrame(8), testOpusFrame(2)}
 	for i, f := range frames {
 		if err := w.write(f, uint16(i+1), start.Add(time.Duration(i)*20*time.Millisecond)); err != nil {
 			t.Fatalf("write frame %d: %v", i, err)
 		}
 	}
-	n, bytes, dur, _ := w.stats()
+	n, nbytes, dur, _ := w.stats()
 	if n != 3 {
 		t.Fatalf("frames = %d, want 3", n)
 	}
 	wantBytes := 4 + 8 + 2
-	if bytes != wantBytes {
-		t.Fatalf("payload bytes = %d, want %d", bytes, wantBytes)
+	if nbytes != wantBytes {
+		t.Fatalf("payload bytes = %d, want %d", nbytes, wantBytes)
 	}
 	if dur <= 0 {
 		t.Fatalf("duration = %v, want > 0", dur)
@@ -53,8 +57,8 @@ func TestSpoolWriterFraming(t *testing.T) {
 	if raw[0] != 4 || raw[1] != 0 || raw[2] != 0 || raw[3] != 0 {
 		t.Fatalf("first length prefix = %v, want 04 00 00 00", raw[:4])
 	}
-	if string(raw[4:8]) != "AAAA" {
-		t.Fatalf("first frame = %q, want AAAA", raw[4:8])
+	if !bytes.Equal(raw[4:8], frames[0]) {
+		t.Fatalf("first frame = %x, want %x", raw[4:8], frames[0])
 	}
 }
 

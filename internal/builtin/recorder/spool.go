@@ -27,6 +27,7 @@ type spoolWriter struct {
 	buf      []byte
 	frames   int
 	bytes    int
+	dropped  int
 	firstSeq uint16
 	lastSeq  uint16
 	started  time.Time
@@ -49,8 +50,19 @@ func newSpoolWriter(path string) (*spoolWriter, error) {
 }
 
 // write appends one frame. arrived is the local receipt time, not an RTP time.
+//
+// A packet that fails Opus framing validation is dropped and counted instead of
+// being written: storing a recognisably broken packet would corrupt the only
+// copy of the meeting, and a decoder later has no way to recover. Dropping the
+// frame loses at most the 2.5-60 ms it covered, which is far cheaper.
 func (w *spoolWriter) write(frame []byte, seq uint16, arrived time.Time) error {
 	if len(frame) == 0 {
+		return nil
+	}
+	if _, err := opusSamples(frame); err != nil {
+		w.mu.Lock()
+		w.dropped++
+		w.mu.Unlock()
 		return nil
 	}
 	w.mu.Lock()
@@ -94,6 +106,13 @@ func (w *spoolWriter) stats() (frames, bytes int, duration time.Duration, offset
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.frames, w.bytes, w.ended.Sub(w.started), w.t0
+}
+
+// droppedFrames reports how many malformed packets were refused.
+func (w *spoolWriter) droppedFrames() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.dropped
 }
 
 func (w *spoolWriter) close() error {

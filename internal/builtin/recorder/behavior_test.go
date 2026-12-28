@@ -247,7 +247,7 @@ func TestEmptyChannelStopsOnTimer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := spool.write([]byte("frame"), 1, now); err != nil {
+	if err := spool.write(testOpusFrame(20), 1, now); err != nil {
 		t.Fatal(err)
 	}
 
