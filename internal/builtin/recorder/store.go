@@ -38,6 +38,7 @@ type manifestTrack struct {
 	File      string  `json:"file"`
 	Frames    int     `json:"frames"`
 	Bytes     int     `json:"bytes"`
+	Dropped   int     `json:"dropped_frames,omitempty"`
 	DurationS float64 `json:"duration_s"`
 	// T0Offset is seconds from the recording start when this speaker first
 	// produced audio. Downstream merges use it to share one clock.
