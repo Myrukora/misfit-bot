@@ -158,6 +158,7 @@ func (s *session) closeAllSpools() []manifestTrack {
 	for _, k := range keys {
 		t := s.tracks[k]
 		frames, bytes, dur, offset := t.Spool.stats()
+		dropped := t.Spool.droppedFrames()
 		_ = t.Spool.close()
 		if frames == 0 {
 			_ = os.Remove(filepath.Join(s.workDir, t.File))
@@ -169,6 +170,7 @@ func (s *session) closeAllSpools() []manifestTrack {
 			File:      filepath.Base(t.File),
 			Frames:    frames,
 			Bytes:     bytes,
+			Dropped:   dropped,
 			DurationS: dur.Seconds(),
 			T0Offset:  offset.Seconds(),
 		})
